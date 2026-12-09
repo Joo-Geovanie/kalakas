@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+.env.local
+web/.env
+web/.env.local
+server/.env
+android/app/build/
+*.log
+.DS_Store
