@@ -178,13 +178,13 @@ export const App: React.FC = () => {
         <div className="border-t-2 border-ink bg-wall p-3.5">
           <div className="kk-flat relative flex items-center gap-2.5 bg-white p-2.5">
             <Mascot
-              pose={pendingCount > 0 ? 'hello' : 'sleep'}
+              pose={pendingCount > 0 ? 'write' : 'chill'}
               className="h-14 w-14 shrink-0"
             />
             <p className="text-xs font-bold leading-snug text-ink">
               {pendingCount > 0
                 ? `Cika catat masih ada ${pendingCount} agenda belum dicentang!`
-                : 'Meja bersih! Semua agenda sudah beres.'}
+                : 'Semua agenda beres, Cika santai ngopi dulu!'}
             </p>
           </div>
 

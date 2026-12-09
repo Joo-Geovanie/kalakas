@@ -2,7 +2,16 @@ import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { formatRupiah } from '../lib/format';
 
-export type MascotPose = 'hello' | 'alarm' | 'coins' | 'plant' | 'sleep' | 'shield' | 'head';
+export type MascotPose =
+  | 'hello'
+  | 'alarm'
+  | 'coins'
+  | 'plant'
+  | 'sleep'
+  | 'chill'
+  | 'write'
+  | 'shield'
+  | 'head';
 
 export const Mascot: React.FC<{ pose: MascotPose; className?: string; alt?: string }> = ({
   pose,

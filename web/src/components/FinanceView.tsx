@@ -367,7 +367,7 @@ export const FinanceView: React.FC = () => {
 
             {visibleTx.length === 0 ? (
               <EmptyState
-                pose="coins"
+                pose="chill"
                 title="Buku kas masih bersih"
                 desc="Catat pemasukan atau pengeluaran pertamamu supaya saldo dompet bergerak otomatis."
               />
@@ -451,7 +451,7 @@ export const FinanceView: React.FC = () => {
         <Modal
           title="Tulis Buku Kas"
           subtitle="Catat pengeluaran, pemasukan, atau pindah saldo"
-          pose="coins"
+          pose="write"
           onClose={() => setShowTxModal(false)}
         >
           <div className="mb-4 grid grid-cols-3 gap-1.5 rounded-xl border-2 border-ink bg-wall p-1">

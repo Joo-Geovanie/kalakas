@@ -77,7 +77,7 @@ export const SettingsView: React.FC = () => {
     <div className="space-y-6">
       <PageBanner
         tone="red"
-        pose="alarm"
+        pose="chill"
         title="Setelan, Bot & APK Android"
         desc="Aktifkan pop-up alarm di laptop dan HP, sambungkan @Kalakas_Bot di Telegram, atau unduh file APK untuk dibagi ke teman."
         actions={

@@ -121,7 +121,7 @@ export const CalendarTasksView: React.FC = () => {
     <div className="space-y-6">
       <PageBanner
         tone="blue"
-        pose="hello"
+        pose="write"
         title="Kalender Sobek & Tugas"
         desc="Tempel semua agenda, jatuh tempo tagihan, dan jadwal rutin nabung supaya Cika bisa membangunkanmu tepat waktu."
         actions={
@@ -301,8 +301,8 @@ export const CalendarTasksView: React.FC = () => {
 
           {filteredTasks.length === 0 ? (
             <EmptyState
-              pose="sleep"
-              title="Kosong di filter ini"
+              pose="chill"
+              title="Santai, kosong di saringan ini"
               desc="Belum ada jadwal atau tugas yang cocok dengan saringan yang kamu pilih."
               action={
                 <Btn variant="blue" onClick={() => setShowAddModal(true)}>
