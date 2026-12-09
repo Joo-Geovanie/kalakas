@@ -13,22 +13,22 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: 'npm'
 
-      - name: Setup Java 21 (untuk Gradle Android)
+      - name: Setup Java 17 (Kompatibel penuh dengan Capacitor 6 & Gradle Android)
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '21'
+          java-version: '17'
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Build Web App
+      - name: Build Web App (dengan koneksi Supabase & Railway Pro)
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
@@ -44,12 +44,15 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Build Debug APK (Langsung bisa di-install tanpa Play Store)
+      - name: Build Android APK (Langsung bisa di-install tanpa Play Store)
         working-directory: web/android
-        run: ./gradlew assembleDebug
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
 
       - name: Upload KalaKas APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: kalakas-android-apk
           path: web/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
