@@ -3,6 +3,9 @@
   "private": true,
   "version": "1.0.0",
   "description": "KalaKas - Personal Life OS: Agenda Anti-Lupa, Multi-Dompet, & Investasi Manual (Web + Android APK)",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "workspaces": [
     "web",
     "server"
