@@ -5,7 +5,15 @@ const config: CapacitorConfig = {
   appName: 'KalaKas',
   webDir: 'dist',
   server: {
+    // Mode Auto-Update: Aplikasi Android selalu memuat versi terbaru dari Railway Pro
+    // tanpa perlu build & download ulang .apk setiap kali ada update tampilan/fitur!
+    url: 'https://kalakas-app-production.up.railway.app',
     androidScheme: 'https',
+    cleartext: false,
+    allowNavigation: [
+      'kalakas-app-production.up.railway.app',
+      'oyccgbhlzfksttksdvyd.supabase.co',
+    ],
   },
   plugins: {
     LocalNotifications: {
