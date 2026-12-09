@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Ban,
+  BellRing,
   CalendarDays,
   Eye,
   EyeOff,
@@ -18,32 +19,63 @@ import { FinanceView } from './components/FinanceView';
 import { InvestmentView } from './components/InvestmentView';
 import { SettingsView } from './components/SettingsView';
 import { TodayView } from './components/TodayView';
+import { Btn, Chip, Mascot } from './components/ui';
 import { useStore } from './context/StoreContext';
 import type { NavTab } from './types/models';
 
-const BASE_NAV_ITEMS: Array<{ id: NavTab; label: string; shortLabel: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: 'today', label: 'Hari Ini', shortLabel: 'Hari Ini', icon: Home },
-  { id: 'calendar', label: 'Kalender & Tugas', shortLabel: 'Kalender', icon: CalendarDays },
-  { id: 'finance', label: 'Keuangan & Dompet', shortLabel: 'Dompet', icon: Wallet },
-  { id: 'invest', label: 'Investasi', shortLabel: 'Investasi', icon: PiggyBank },
-  { id: 'settings', label: 'Pengaturan & APK', shortLabel: 'Menu', icon: Settings },
+interface NavMeta {
+  id: NavTab;
+  label: string;
+  shortLabel: string;
+  dotColor: string;
+  icon: React.ComponentType<{ className?: string }>;
+}
+
+const BASE_NAV_ITEMS: NavMeta[] = [
+  { id: 'today', label: 'Meja Hari Ini', shortLabel: 'Hari Ini', dotColor: '#E0301E', icon: Home },
+  { id: 'calendar', label: 'Kalender Sobek', shortLabel: 'Kalender', dotColor: '#2346D8', icon: CalendarDays },
+  { id: 'finance', label: 'Buku Kas & Dompet', shortLabel: 'Dompet', dotColor: '#FFC21A', icon: Wallet },
+  { id: 'invest', label: 'Kebun Investasi', shortLabel: 'Investasi', dotColor: '#1E9E5A', icon: PiggyBank },
+  { id: 'settings', label: 'Setelan & APK', shortLabel: 'Setelan', dotColor: '#16161D', icon: Settings },
 ];
 
 export const App: React.FC = () => {
-  const { mode, needsAuth, profile, loading, privacyMode, togglePrivacyMode, signOut } = useStore();
+  const {
+    mode,
+    needsAuth,
+    profile,
+    tasks,
+    loading,
+    privacyMode,
+    togglePrivacyMode,
+    triggerTestAlarm,
+    signOut,
+  } = useStore();
+
   const [activeTab, setActiveTab] = useState<NavTab>(() => {
     if (window.location.pathname === '/download') return 'settings';
     return 'today';
   });
 
-  const navItems = useMemo(() => {
+  const navItems = useMemo<NavMeta[]>(() => {
     if (profile?.role !== 'admin') return BASE_NAV_ITEMS;
     return [
       ...BASE_NAV_ITEMS.slice(0, 4),
-      { id: 'admin' as NavTab, label: 'Admin Pengguna', shortLabel: 'Admin', icon: Shield },
+      {
+        id: 'admin',
+        label: 'Pos Admin',
+        shortLabel: 'Admin',
+        dotColor: '#7CC242',
+        icon: Shield,
+      },
       BASE_NAV_ITEMS[4],
     ];
   }, [profile?.role]);
+
+  const pendingCount = useMemo(
+    () => tasks.filter((t) => t.status === 'todo').length,
+    [tasks]
+  );
 
   useEffect(() => {
     if (window.location.pathname === '/download') {
@@ -53,58 +85,61 @@ export const App: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F7F8FA]">
-        <div className="flex items-center gap-3 text-sm font-medium text-slate-600">
-          <img src="/icon.svg" alt="KalaKas" className="h-8 w-8 animate-pulse rounded-lg" />
-          Memuat KalaKas...
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 p-4">
+        <Mascot pose="hello" className="h-28 w-28 animate-bounce" />
+        <div className="kk-card px-5 py-2.5 font-display text-2xl font-900">
+          Menyiapkan meja KalaKas...
         </div>
       </div>
     );
   }
 
-  // Jika Supabase aktif dan belum login (kecuali pengguna memilih Mode Lokal)
   if (needsAuth) {
     return <AuthGate />;
   }
 
-  // Blokir akses jika akun dinonaktifkan oleh Admin
   if (profile?.is_suspended) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F7F8FA] p-4">
-        <div className="w-full max-w-md rounded-2xl border border-red-200 bg-white p-6 text-center shadow-sm">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-red-50 text-red-600">
-            <Ban className="h-6 w-6" />
+      <div className="flex min-h-screen items-center justify-center p-4">
+        <div className="kk-card w-full max-w-md bg-white p-6 text-center">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-ink bg-merah text-white">
+            <Ban className="h-7 w-7" />
           </div>
-          <h1 className="mt-4 text-lg font-bold text-slate-900">Akun dinonaktifkan</h1>
-          <p className="mt-1.5 text-sm text-slate-600">
-            Akses akunmu saat ini sedang dibekukan oleh Admin KalaKas. Hubungi admin untuk mengaktifkan kembali.
+          <h1 className="mt-4 font-display text-3xl font-900">Akun sedang dibekukan</h1>
+          <p className="mt-2 text-sm font-medium text-abu">
+            Akses akunmu saat ini dinonaktifkan oleh Admin KalaKas. Hubungi admin untuk mengaktifkan kembali.
           </p>
-          <button
-            onClick={signOut}
-            className="mt-5 rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
-          >
-            Keluar
-          </button>
+          <Btn variant="ink" onClick={signOut} className="mt-5 w-full">
+            Keluar dari akun
+          </Btn>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] text-[#111827]">
-      {/* Sidebar Desktop (>= 1024px) */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-[#E4E7EC] bg-white lg:flex">
-        <div className="flex items-center gap-3 px-5 py-5">
-          <img src="/icon.svg" alt="KalaKas" className="h-9 w-9 rounded-xl" />
-          <div>
-            <p className="text-base font-extrabold tracking-tight text-slate-900">KalaKas</p>
-            <p className="text-[11px] font-medium text-slate-500">
-              {mode === 'supabase' ? 'Cloud Sync Aktif' : 'Mode Lokal (Demo)'}
-            </p>
+    <div className="min-h-screen text-ink">
+      {/* Sidebar Desktop: Papan Dinding & Buku Indeks */}
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r-2 border-ink bg-white lg:flex">
+        {/* Kepala Brand */}
+        <div className="border-b-2 border-ink bg-kuning px-4 py-4">
+          <div className="flex items-center gap-3">
+            <Mascot pose="head" className="h-12 w-12 shrink-0" />
+            <div className="min-w-0">
+              <p className="font-display text-3xl font-900 leading-none tracking-wide">
+                KALAKAS
+              </p>
+              <div className="mt-1">
+                <Chip tone={mode === 'supabase' ? 'lime' : 'paper'}>
+                  {mode === 'supabase' ? 'Sync Cloud Aktif' : 'Mode Demo Lokal'}
+                </Chip>
+              </div>
+            </div>
           </div>
         </div>
 
-        <nav className="flex-1 space-y-1 px-3 py-2">
+        {/* Tab Indeks */}
+        <nav className="flex-1 space-y-2 overflow-y-auto px-3.5 py-4">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -112,58 +147,104 @@ export const App: React.FC = () => {
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id)}
-                className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition ${
+                className={`flex w-full items-center justify-between rounded-xl border-2 px-3.5 py-2.5 text-left text-sm font-extrabold transition ${
                   active
-                    ? 'bg-[#E7F3EE] text-[#143D32]'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                    ? 'translate-x-0.5 border-ink bg-kuning text-ink shadow-[3px_3px_0_#16161D]'
+                    : 'border-transparent text-ink/75 hover:border-ink/30 hover:bg-wall hover:text-ink'
                 }`}
               >
-                <Icon className={`h-4 w-4 ${active ? 'text-[#143D32]' : 'text-slate-400'}`} />
-                {item.label}
+                <span className="flex items-center gap-2.5">
+                  <span
+                    className="flex h-7 w-7 items-center justify-center rounded-lg border-2 border-ink text-white"
+                    style={{ backgroundColor: item.dotColor }}
+                  >
+                    <Icon
+                      className={`h-3.5 w-3.5 ${item.dotColor === '#FFC21A' || item.dotColor === '#7CC242' ? 'text-ink' : 'text-white'}`}
+                    />
+                  </span>
+                  <span>{item.label}</span>
+                </span>
+                {item.id === 'calendar' && pendingCount > 0 && (
+                  <span className="rounded-full border-[1.5px] border-ink bg-merah px-2 py-0.5 text-[11px] font-extrabold text-white">
+                    {pendingCount}
+                  </span>
+                )}
               </button>
             );
           })}
         </nav>
 
-        <div className="border-t border-[#E4E7EC] p-4">
-          <button
-            onClick={togglePrivacyMode}
-            className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-[#F7F8FA] px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-          >
-            <span className="inline-flex items-center gap-2">
-              {privacyMode ? <EyeOff className="h-4 w-4 text-[#143D32]" /> : <Eye className="h-4 w-4" />}
-              Sembunyikan saldo
-            </span>
-            <span className={privacyMode ? 'text-[#143D32]' : 'text-slate-400'}>
-              {privacyMode ? 'Ya' : 'Tidak'}
-            </span>
-          </button>
+        {/* Pojok Cika + Sakelar Cepat */}
+        <div className="border-t-2 border-ink bg-wall p-3.5">
+          <div className="kk-flat relative flex items-center gap-2.5 bg-white p-2.5">
+            <Mascot
+              pose={pendingCount > 0 ? 'hello' : 'sleep'}
+              className="h-14 w-14 shrink-0"
+            />
+            <p className="text-xs font-bold leading-snug text-ink">
+              {pendingCount > 0
+                ? `Cika catat masih ada ${pendingCount} agenda belum dicentang!`
+                : 'Meja bersih! Semua agenda sudah beres.'}
+            </p>
+          </div>
+
+          <div className="mt-2.5 grid grid-cols-2 gap-2">
+            <Btn
+              size="sm"
+              variant={privacyMode ? 'ink' : 'paper'}
+              onClick={togglePrivacyMode}
+              icon={privacyMode ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+            >
+              {privacyMode ? 'Tertutup' : 'Saldo'}
+            </Btn>
+            <Btn
+              size="sm"
+              variant="red"
+              onClick={() => triggerTestAlarm()}
+              icon={<BellRing className="h-3.5 w-3.5" />}
+            >
+              Tes Alarm
+            </Btn>
+          </div>
         </div>
       </aside>
 
-      {/* Header Mobile (< 1024px) */}
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-[#E4E7EC] bg-white/95 px-4 py-3 backdrop-blur-xs lg:hidden">
-        <div className="flex items-center gap-2.5">
-          <img src="/icon.svg" alt="KalaKas" className="h-8 w-8 rounded-lg" />
+      {/* Header Mobile & Android */}
+      <header className="sticky top-0 z-20 flex items-center justify-between border-b-2 border-ink bg-kuning px-3.5 py-2.5 lg:hidden">
+        <div className="flex items-center gap-2">
+          <Mascot pose="head" className="h-10 w-10" />
           <div>
-            <p className="text-sm font-extrabold leading-none text-slate-900">KalaKas</p>
-            <p className="mt-0.5 text-[10px] font-medium text-slate-500">
-              {mode === 'supabase' ? 'Cloud Sync' : 'Mode Lokal'}
+            <p className="font-display text-2xl font-900 leading-none">KALAKAS</p>
+            <p className="text-[10px] font-extrabold text-ink/75">
+              {mode === 'supabase' ? 'Cloud Aktif' : 'Demo Lokal'}
             </p>
           </div>
         </div>
-        <button
-          onClick={togglePrivacyMode}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700"
-          aria-label="Toggle mode privasi saldo"
-        >
-          {privacyMode ? <EyeOff className="h-4 w-4 text-[#143D32]" /> : <Eye className="h-4 w-4" />}
-          {privacyMode ? 'Disamarkan' : 'Saldo'}
-        </button>
+
+        <div className="flex items-center gap-1.5">
+          <Btn
+            size="sm"
+            variant="red"
+            onClick={() => triggerTestAlarm()}
+            icon={<BellRing className="h-3.5 w-3.5" />}
+            aria-label="Tes pop-up alarm"
+          >
+            Alarm
+          </Btn>
+          <Btn
+            size="sm"
+            variant={privacyMode ? 'ink' : 'paper'}
+            onClick={togglePrivacyMode}
+            icon={privacyMode ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+            aria-label="Sembunyikan atau tampilkan nominal"
+          >
+            {privacyMode ? 'Blur' : 'Rp'}
+          </Btn>
+        </div>
       </header>
 
       {/* Area Konten Utama */}
-      <main className="mx-auto max-w-6xl px-4 pb-24 pt-6 sm:px-6 lg:pl-68 lg:pr-8 lg:pb-10 lg:pt-8">
+      <main className="mx-auto max-w-6xl px-3.5 pb-28 pt-5 sm:px-6 lg:pl-72 lg:pr-8 lg:pb-12 lg:pt-7">
         {activeTab === 'today' && <TodayView onNavigate={setActiveTab} />}
         {activeTab === 'calendar' && <CalendarTasksView />}
         {activeTab === 'finance' && <FinanceView />}
@@ -172,9 +253,13 @@ export const App: React.FC = () => {
         {activeTab === 'settings' && <SettingsView />}
       </main>
 
-      {/* Bottom Tab Bar Mobile & Android */}
-      <nav className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-[#E4E7EC] bg-white/95 backdrop-blur-xs lg:hidden">
-        <div className={`grid px-1 pt-1.5 ${navItems.length === 6 ? 'grid-cols-6' : 'grid-cols-5'}`}>
+      {/* Bottom Dock Mobile & Android */}
+      <nav className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t-2 border-ink bg-white lg:hidden">
+        <div
+          className={`grid gap-1 px-2 pt-2 ${
+            navItems.length === 6 ? 'grid-cols-6' : 'grid-cols-5'
+          }`}
+        >
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -182,12 +267,14 @@ export const App: React.FC = () => {
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id)}
-                className={`flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] font-semibold transition ${
-                  active ? 'text-[#143D32]' : 'text-slate-400'
+                className={`flex flex-col items-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-extrabold transition ${
+                  active
+                    ? '-translate-y-1 border-2 border-ink bg-kuning text-ink shadow-[2px_2px_0_#16161D]'
+                    : 'text-abu hover:text-ink'
                 }`}
               >
-                <Icon className="h-5 w-5" />
-                <span>{item.shortLabel}</span>
+                <Icon className="h-4 w-4" />
+                <span className="truncate">{item.shortLabel}</span>
               </button>
             );
           })}
@@ -199,4 +286,5 @@ export const App: React.FC = () => {
     </div>
   );
 };
+
 export default App;

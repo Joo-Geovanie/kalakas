@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Bell,
+  BellRing,
   Check,
   Copy,
   Download,
@@ -15,6 +16,7 @@ import {
 import { useStore } from '../context/StoreContext';
 import { isNativeAndroid, registerWebPush } from '../lib/notifications';
 import { API_URL, APK_DOWNLOAD_URL, isSupabaseEnabled } from '../lib/supabase';
+import { Btn, Chip, PageBanner } from './ui';
 
 export const SettingsView: React.FC = () => {
   const {
@@ -44,7 +46,7 @@ export const SettingsView: React.FC = () => {
   const handleGenerateTelegramLink = async () => {
     setTgError(null);
     if (mode !== 'supabase' || !session?.access_token) {
-      setTgError('Login ke akun Supabase terlebih dahulu untuk menautkan Bot Telegram.');
+      setTgError('Masuk ke akun Cloud KalaKas terlebih dahulu untuk menghubungkan Bot Telegram.');
       return;
     }
     try {
@@ -60,7 +62,7 @@ export const SettingsView: React.FC = () => {
       setTgToken(json.token || null);
       setTgCommand(json.command);
     } catch {
-      setTgError('Tidak dapat terhubung ke server backend Railway. Pastikan VITE_API_URL aktif.');
+      setTgError('Tidak dapat terhubung ke server Railway. Pastikan koneksi internet aktif.');
     }
   };
 
@@ -73,212 +75,255 @@ export const SettingsView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Pengaturan & Unduh APK</h1>
-        <p className="text-sm text-slate-500">
-          Kelola notifikasi pop-up, Bot Telegram, privasi saldo, dan file install Android.
-        </p>
-      </div>
+      <PageBanner
+        tone="red"
+        pose="alarm"
+        title="Setelan, Bot & APK Android"
+        desc="Aktifkan pop-up alarm di laptop dan HP, sambungkan @Kalakas_Bot di Telegram, atau unduh file APK untuk dibagi ke teman."
+        actions={
+          <>
+            <Btn
+              variant="yellow"
+              onClick={() => triggerTestAlarm()}
+              icon={<BellRing className="h-4 w-4" />}
+            >
+              Uji Pop-up Alarm
+            </Btn>
+            <Btn
+              variant="paper"
+              onClick={togglePrivacyMode}
+              icon={privacyMode ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            >
+              {privacyMode ? 'Nominal Disamarkan' : 'Samarkan Nominal'}
+            </Btn>
+          </>
+        }
+      />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        {/* Status Akun & Mode Sinkronisasi */}
-        <section className="rounded-2xl border border-[#E4E7EC] bg-white p-5">
-          <div className="flex items-center gap-2.5">
-            <ShieldCheck className="h-5 w-5 text-[#143D32]" />
-            <h2 className="text-base font-bold text-slate-900">Status akun & sinkronisasi</h2>
+        {/* 1. Kartu Akun & Privasi */}
+        <section className="kk-card bg-white p-5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl border-2 border-ink bg-cicak text-ink">
+                <ShieldCheck className="h-5 w-5" />
+              </span>
+              <h2 className="font-display text-2xl font-900 uppercase">Kartu Akun & Privasi</h2>
+            </div>
+            <Chip tone={mode === 'supabase' ? 'green' : 'yellow'}>
+              {mode === 'supabase' ? 'Cloud Sync' : 'Demo Lokal'}
+            </Chip>
           </div>
 
-          <div className="mt-4 rounded-xl bg-[#F7F8FA] p-3.5 text-sm">
+          <div className="mt-4 rounded-xl border-2 border-ink bg-wall p-3.5 text-sm">
             {mode === 'supabase' && user ? (
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="font-semibold text-slate-900">{user.email}</p>
-                  <p className="text-xs text-emerald-700">
-                    Terhubung Supabase Cloud • Sync Realtime Web ↔ Android aktif
+                  <p className="font-extrabold text-ink">{user.email}</p>
+                  <p className="text-xs font-bold text-hijau">
+                    Tersinkronisasi otomatis antara Web & HP Android
                   </p>
                 </div>
-                <button
+                <Btn
+                  size="sm"
+                  variant="paper"
                   onClick={signOut}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  icon={<LogOut className="h-3.5 w-3.5" />}
                 >
-                  <LogOut className="h-3.5 w-3.5" />
                   Keluar
-                </button>
+                </Btn>
               </div>
             ) : (
               <div>
-                <p className="font-semibold text-slate-900">Mode Lokal (Demo / Offline)</p>
-                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                <p className="font-extrabold text-ink">Mode Demo Lokal</p>
+                <p className="mt-1 text-xs font-semibold text-abu">
                   {isSupabaseEnabled
-                    ? 'Data tersimpan di browser ini. Masuk lewat menu akun untuk menyinkronkan ke HP Android.'
-                    : 'Isi VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY di web/.env untuk mengaktifkan login multi-user & sinkronisasi cloud Supabase Free Tier.'}
+                    ? 'Data saat ini disimpan di perangkat ini saja.'
+                    : 'Isi VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY untuk mengaktifkan sinkronisasi Cloud.'}
                 </p>
               </div>
             )}
           </div>
 
-          <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-4">
+          <div className="mt-4 flex items-center justify-between gap-3 border-t-2 border-dashed border-ink/20 pt-4">
             <div>
-              <p className="text-sm font-semibold text-slate-900">Mode Privasi (Sembunyikan Nominal)</p>
-              <p className="text-xs text-slate-500">
-                Samarkan semua angka Rupiah saat membuka aplikasi di tempat umum.
+              <p className="text-sm font-extrabold text-ink">Sensor Angka Rupiah</p>
+              <p className="text-xs font-semibold text-abu">
+                Tutup semua saldo dengan tanda titik saat buka di tempat ramai.
               </p>
             </div>
-            <button
+            <Btn
+              size="sm"
+              variant={privacyMode ? 'ink' : 'yellow'}
               onClick={togglePrivacyMode}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
-                privacyMode
-                  ? 'bg-[#143D32] text-white'
-                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
+              icon={privacyMode ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
             >
-              {privacyMode ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              {privacyMode ? 'Aktif' : 'Nonaktif'}
-            </button>
+              {privacyMode ? 'Aktif' : 'Matikan'}
+            </Btn>
           </div>
         </section>
 
-        {/* Pengaturan Pop-up Desktop & Alarm Android */}
-        <section className="rounded-2xl border border-[#E4E7EC] bg-white p-5">
+        {/* 2. Stasiun Pop-up Alarm */}
+        <section className="kk-card bg-white p-5">
           <div className="flex items-center gap-2.5">
-            <Bell className="h-5 w-5 text-amber-600" />
-            <h2 className="text-base font-bold text-slate-900">Pop-up Desktop & Alarm Android</h2>
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl border-2 border-ink bg-kuning text-ink">
+              <Bell className="h-5 w-5" />
+            </span>
+            <h2 className="font-display text-2xl font-900 uppercase">
+              Pop-up Laptop & Alarm HP
+            </h2>
           </div>
-          <p className="mt-2 text-xs leading-relaxed text-slate-600">
+
+          <p className="mt-3 text-xs font-semibold leading-relaxed text-abu">
             {isNativeAndroid
-              ? 'Kamu sedang menjalankan aplikasi Android KalaKas. Aktifkan izin notifikasi agar alarm tetap berbunyi meski layar mati.'
-              : 'Aktifkan izin notifikasi browser agar pop-up pengingat tetap muncul di pojok layar Windows/Mac meskipun tab KalaKas ditutup.'}
+              ? 'Kamu memakai aplikasi Android KalaKas. Izinkan notifikasi supaya alarm tetap berbunyi walau layar HP terkunci.'
+              : 'Izinkan notifikasi browser supaya pengingat Cika tetap nongol di pojok layar Windows/Mac meskipun tab ditutup.'}
           </p>
 
           <div className="mt-4 flex flex-wrap gap-2.5">
-            <button
-              onClick={handleEnablePush}
-              className="rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-            >
-              Aktifkan notifikasi pop-up
-            </button>
-            <button
+            <Btn variant="blue" onClick={handleEnablePush}>
+              Izinkan Notifikasi Pop-up
+            </Btn>
+            <Btn
+              variant="red"
               onClick={() => triggerTestAlarm()}
-              className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+              icon={<BellRing className="h-4 w-4" />}
             >
-              Uji Pop-up Alarm sekarang
-            </button>
+              Coba Bunyikan Alarm
+            </Btn>
           </div>
 
           {notifStatus && (
-            <p className="mt-3 rounded-lg bg-slate-100 px-3 py-2 text-xs font-medium text-slate-700">
+            <p className="mt-3 rounded-xl border-2 border-ink bg-kuning/40 px-3.5 py-2 text-xs font-extrabold text-ink">
               {notifStatus}
             </p>
           )}
         </section>
 
-        {/* Hubungkan Bot Telegram (Multi-User) */}
-        <section className="rounded-2xl border border-[#E4E7EC] bg-white p-5">
+        {/* 3. Pos Bot Telegram */}
+        <section className="kk-card bg-white p-5">
           <div className="flex items-center gap-2.5">
-            <Send className="h-5 w-5 text-sky-600" />
-            <h2 className="text-base font-bold text-slate-900">Bot Telegram (Pengingat & Catat Cepat)</h2>
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl border-2 border-ink bg-biru text-white">
+              <Send className="h-5 w-5" />
+            </span>
+            <h2 className="font-display text-2xl font-900 uppercase">
+              Bot Telegram @Kalakas_Bot
+            </h2>
           </div>
-          <p className="mt-2 text-xs leading-relaxed text-slate-600">
-            Hubungkan akun Telegram pribadimu ke server Railway Pro 24/7 untuk menerima pengingat agenda lengkap dengan tombol <b>Selesai / Tunda</b>, serta catat pengeluaran cukup dengan chat seperti{' '}
-            <code className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-800">kopi 25rb gopay</code>.
+
+          <p className="mt-3 text-xs font-semibold leading-relaxed text-abu">
+            Sambungkan akunmu ke bot 24/7 di Railway untuk terima alarm di Telegram sekaligus catat cepat cukup kirim chat seperti{' '}
+            <code className="rounded border border-ink bg-kuning/40 px-1.5 py-0.5 font-extrabold text-ink">
+              kopi 25rb gopay
+            </code>
+            .
           </p>
 
-          <button
+          <Btn
+            variant="blue"
             onClick={handleGenerateTelegramLink}
-            className="mt-4 rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-700"
+            icon={<Send className="h-4 w-4" />}
+            className="mt-4"
           >
-            Buat kode tautan Telegram
-          </button>
+            Buat kode sambung Telegram
+          </Btn>
 
           {tgCommand && (
-            <div className="mt-3 space-y-2 rounded-xl border border-sky-200 bg-sky-50 p-3.5">
+            <div className="mt-3 space-y-2.5 rounded-xl border-2 border-ink bg-wall p-3.5">
               {tgToken && (
                 <a
                   href={`https://t.me/Kalakas_Bot?start=${tgToken}`}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-700"
+                  className="kk-btn kk-btn-green w-full"
                 >
-                  <Send className="h-3.5 w-3.5" />
-                  Buka @Kalakas_Bot & Hubungkan (1-Klik)
+                  <Send className="h-4 w-4" />
+                  Buka @Kalakas_Bot & Sambungkan (1-Klik)
                 </a>
               )}
               <div className="flex items-center justify-between gap-2">
-                <code className="truncate text-xs font-bold text-sky-950">{tgCommand}</code>
-                <button
+                <code className="truncate text-xs font-extrabold text-ink">{tgCommand}</code>
+                <Btn
+                  size="sm"
+                  variant="paper"
                   onClick={handleCopyTg}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-sky-800 shadow-2xs"
+                  icon={copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                 >
-                  {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                  {copied ? 'Tersalin' : 'Salin'}
-                </button>
+                  {copied ? 'Disalin' : 'Salin'}
+                </Btn>
               </div>
             </div>
           )}
 
           {tgError && (
-            <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">{tgError}</p>
+            <p className="mt-3 rounded-xl border-2 border-ink bg-merah px-3.5 py-2 text-xs font-extrabold text-white">
+              {tgError}
+            </p>
           )}
         </section>
 
-        {/* Halaman Unduh Android APK (Tanpa Play Store) */}
-        <section className="rounded-2xl border border-[#143D32]/20 bg-[#E7F3EE]/45 p-5">
-          <div className="flex items-center gap-2.5">
-            <Smartphone className="h-5 w-5 text-[#143D32]" />
-            <h2 className="text-base font-bold text-slate-900">Install di Android (File .APK)</h2>
+        {/* 4. Kupon Tiket Unduh APK Android */}
+        <section className="kk-ticket bg-kuning/35 p-5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl border-2 border-ink bg-hijau text-white">
+                <Smartphone className="h-5 w-5" />
+              </span>
+              <h2 className="font-display text-2xl font-900 uppercase">
+                Tiket Pasang APK Android
+              </h2>
+            </div>
+            <Chip tone="ink">Auto-Update</Chip>
           </div>
-          <p className="mt-2 text-xs leading-relaxed text-slate-700">
-            Tidak perlu Play Store. Bagikan tautan halaman ini ke teman-temanmu agar mereka bisa langsung mengunduh dan memasang KalaKas di HP Android.
+
+          <p className="mt-3 text-xs font-bold leading-relaxed text-ink/85">
+            Tanpa Play Store & cukup install sekali saja! Setiap ada pembaruan fitur, aplikasi di HP otomatis ikut terbarui.
           </p>
 
-          <ol className="mt-3 list-decimal space-y-1 pl-4 text-xs text-slate-700">
-            <li>Tekan tombol <b>Unduh KalaKas (.apk)</b> di bawah ini dari HP Android.</li>
-            <li>Buka file yang selesai diunduh lalu izinkan <i>Install dari sumber ini</i>.</li>
-            <li>Login dengan akun masing-masing — semua agenda & dompet langsung tersinkronisasi.</li>
+          <ol className="mt-3 list-decimal space-y-1 pl-4 text-xs font-bold text-ink">
+            <li>Unduh file KalaKas.apk dari tombol di bawah atau dari tab Actions GitHub.</li>
+            <li>Buka file di HP Android lalu izinkan pemasangan dari sumber ini.</li>
+            <li>Masuk ke akun masing-masing — jadwal & dompet langsung tersambung!</li>
           </ol>
 
-          <div className="mt-4 flex flex-wrap gap-2">
-            <a
-              href={APK_DOWNLOAD_URL}
-              download
-              className="inline-flex items-center gap-2 rounded-xl bg-[#143D32] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0f2f26]"
-            >
-              <Download className="h-4 w-4" />
+          <div className="mt-4">
+            <a href={APK_DOWNLOAD_URL} download className="kk-btn kk-btn-ink">
+              <Download className="h-4 w-4 text-kuning" />
               Unduh KalaKas (.apk)
             </a>
           </div>
         </section>
       </div>
 
-      {/* Backup & Ekspor Data */}
-      <section className="rounded-2xl border border-[#E4E7EC] bg-white p-5">
-        <h2 className="text-base font-bold text-slate-900">Ekspor & Cadangan Data</h2>
-        <p className="mt-1 text-xs text-slate-500">
-          Datamu sepenuhnya milikmu. Unduh salinan transaksi atau cadangan penuh kapan saja.
+      {/* Brankas Cadangan & Ekspor */}
+      <section className="kk-flat bg-white p-5">
+        <h2 className="font-display text-2xl font-900 uppercase">Brankas Ekspor & Cadangan</h2>
+        <p className="mt-1 text-xs font-semibold text-abu">
+          Unduh seluruh catatan transaksimu ke Excel/CSV atau simpan salinan JSON kapan saja.
         </p>
         <div className="mt-4 flex flex-wrap gap-2.5">
-          <button
+          <Btn
+            variant="yellow"
             onClick={exportTransactionsCsv}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            icon={<Download className="h-4 w-4" />}
           >
-            <Download className="h-3.5 w-3.5" />
-            Ekspor Transaksi (CSV / Excel)
-          </button>
-          <button
+            Unduh Buku Kas (CSV / Excel)
+          </Btn>
+          <Btn
+            variant="paper"
             onClick={exportAllJson}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            icon={<Download className="h-4 w-4" />}
           >
-            <Download className="h-3.5 w-3.5" />
             Cadangan Penuh (JSON)
-          </button>
+          </Btn>
           {mode === 'local' && (
-            <button
+            <Btn
+              variant="red"
               onClick={resetDemoData}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
+              icon={<RotateCcw className="h-4 w-4" />}
             >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Reset data demo lokal
-            </button>
+              Reset Data Demo
+            </Btn>
           )}
         </div>
       </section>

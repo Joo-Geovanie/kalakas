@@ -1,7 +1,15 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, CalendarPlus, Sparkles, Wallet } from 'lucide-react';
+import { ArrowRight, CalendarPlus, Check, Wallet, Zap } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { formatRupiah, formatTime, parseQuickCapture } from '../lib/format';
+import { formatTime, parseQuickCapture } from '../lib/format';
+import { Btn, Chip, Money } from './ui';
+
+const EXAMPLES = [
+  'Kopi susu 28rb gopay',
+  'Makan siang 35rb cash',
+  'Bayar listrik besok 19:00 !kritis',
+  'Gaji masuk 8.5jt bca',
+];
 
 export const QuickCaptureBar: React.FC = () => {
   const { wallets, categories, addTask, addTransaction } = useStore();
@@ -32,7 +40,7 @@ export const QuickCaptureBar: React.FC = () => {
         note: preview.title,
       });
       setFeedback(
-        `${preview.txType === 'income' ? 'Pemasukan' : 'Pengeluaran'} ${formatRupiah(preview.amount)} tercatat di ${matchedWallet.name}.`
+        `${preview.txType === 'income' ? 'Pemasukan' : 'Pengeluaran'} tercatat ke dompet ${matchedWallet.name}!`
       );
     } else {
       await addTask({
@@ -43,7 +51,7 @@ export const QuickCaptureBar: React.FC = () => {
         enableReminder: true,
         isPersistent: preview.priority === 'high' || preview.priority === 'critical',
       });
-      setFeedback(`Agenda "${preview.title}" disimpan dengan pengingat.`);
+      setFeedback(`Agenda "${preview.title}" masuk kalender + alarm!`);
     }
 
     setInput('');
@@ -51,70 +59,96 @@ export const QuickCaptureBar: React.FC = () => {
   };
 
   return (
-    <div className="rounded-2xl border border-[#E4E7EC] bg-white p-3.5 shadow-2xs">
-      <form onSubmit={handleSubmit} className="flex items-center gap-2.5">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E7F3EE] text-[#143D32]">
-          <Sparkles className="h-4 w-4" />
-        </div>
-        <input
-          type="text"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder='Catat cepat: "Kopi 28rb gopay" atau "Bayar listrik besok 19:00 !kritis"'
-          className="w-full bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
-        />
-        <button
-          type="submit"
-          disabled={!preview}
-          className="flex shrink-0 items-center gap-1.5 rounded-xl bg-[#143D32] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#0f2f26] disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          Simpan
-          <ArrowRight className="h-3.5 w-3.5" />
-        </button>
-      </form>
-
-      {/* Pratinjau cerdas hasil parse sebelum di-Enter */}
-      {preview && (
-        <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2.5 text-xs text-slate-600">
-          {preview.kind === 'transaction' ? (
-            <>
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#E7F3EE] px-2.5 py-0.5 font-semibold text-[#143D32]">
-                <Wallet className="h-3 w-3" />
-                {preview.txType === 'income' ? 'Pemasukan' : 'Pengeluaran'}
-              </span>
-              <span className="tabular-nums font-bold text-slate-900">
-                {formatRupiah(preview.amount || 0)}
-              </span>
-              <span>• {preview.title}</span>
-              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-700">
-                Dompet: {preview.walletHint ? preview.walletHint.toUpperCase() : wallets[0]?.name || 'Utama'}
-              </span>
-            </>
-          ) : (
-            <>
-              <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 font-semibold text-blue-700">
-                <CalendarPlus className="h-3 w-3" />
-                Agenda + Pengingat
-              </span>
-              <span className="font-semibold text-slate-900">{preview.title}</span>
-              {preview.dueAt && (
-                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-700">
-                  Pukul {formatTime(preview.dueAt)}
-                </span>
-              )}
-              {(preview.priority === 'high' || preview.priority === 'critical') && (
-                <span className="rounded bg-amber-50 px-1.5 py-0.5 font-semibold text-amber-800">
-                  Mode Anti-Lupa aktif
-                </span>
-              )}
-            </>
+    <div className="kk-card relative overflow-hidden bg-white">
+      <div className="flex flex-col gap-3 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1 rounded-lg border-2 border-ink bg-kuning px-2.5 py-0.5 font-display text-base font-900">
+              <Zap className="h-3.5 w-3.5" />
+              CATAT KILAT 1-BARIS
+            </span>
+            <span className="text-xs font-bold text-abu">
+              Ketik uang atau jadwal seperti chat biasa
+            </span>
+          </div>
+          {feedback && !preview && (
+            <span className="inline-flex items-center gap-1 rounded-full border-2 border-ink bg-cicak px-2.5 py-0.5 text-xs font-extrabold text-ink">
+              <Check className="h-3.5 w-3.5" />
+              {feedback}
+            </span>
           )}
         </div>
-      )}
 
-      {feedback && !preview && (
-        <p className="mt-2 text-xs font-medium text-[#143D32]">{feedback}</p>
-      )}
+        <form onSubmit={handleSubmit} className="flex flex-col gap-2.5 sm:flex-row">
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder='Tulis di sini... misal "Nasi padang 32rb gopay" atau "Rapat tim besok 10:00 !penting"'
+            className="w-full flex-1 px-4 py-3 text-sm"
+          />
+          <Btn
+            type="submit"
+            variant="blue"
+            disabled={!preview}
+            icon={<ArrowRight className="h-4 w-4" />}
+            className="py-3 sm:px-5"
+          >
+            Catat sekarang
+          </Btn>
+        </form>
+
+        {/* Contoh klik cepat supaya tidak kosong kaku */}
+        {!preview && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <span className="text-[11px] font-extrabold text-abu">Contoh klik:</span>
+            {EXAMPLES.map((ex) => (
+              <button
+                key={ex}
+                type="button"
+                onClick={() => setInput(ex)}
+                className="rounded-full border-[1.5px] border-dashed border-ink/40 bg-wall px-2.5 py-0.5 text-[11px] font-bold text-ink transition hover:border-solid hover:border-ink hover:bg-kuning/40"
+              >
+                {ex}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Pratinjau cerdas hasil baca otomatis */}
+        {preview && (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border-2 border-ink bg-kuning/25 px-3.5 py-2.5 text-xs font-bold">
+            {preview.kind === 'transaction' ? (
+              <>
+                <Chip tone={preview.txType === 'income' ? 'green' : 'red'}>
+                  <Wallet className="h-3 w-3" />
+                  {preview.txType === 'income' ? 'Pemasukan' : 'Pengeluaran'}
+                </Chip>
+                <Money
+                  value={preview.amount || 0}
+                  className="font-display text-xl font-900 text-ink"
+                />
+                <span>untuk &ldquo;{preview.title}&rdquo;</span>
+                <Chip tone="paper">
+                  Dompet: {preview.walletHint ? preview.walletHint.toUpperCase() : wallets[0]?.name || 'Utama'}
+                </Chip>
+              </>
+            ) : (
+              <>
+                <Chip tone="blue">
+                  <CalendarPlus className="h-3 w-3" />
+                  Agenda + Alarm
+                </Chip>
+                <span className="text-sm font-extrabold text-ink">{preview.title}</span>
+                {preview.dueAt && <Chip tone="paper">Pukul {formatTime(preview.dueAt)}</Chip>}
+                {(preview.priority === 'high' || preview.priority === 'critical') && (
+                  <Chip tone="red">Mode Anti-Lupa Aktif</Chip>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 };

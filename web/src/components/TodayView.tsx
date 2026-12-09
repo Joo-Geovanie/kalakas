@@ -1,19 +1,24 @@
 import React, { useMemo } from 'react';
 import {
+  ArrowDownLeft,
+  ArrowLeftRight,
+  ArrowRight,
+  ArrowUpRight,
   BellRing,
   CalendarClock,
-  CheckCircle2,
-  Circle,
+  CheckSquare,
   CreditCard,
   Landmark,
   PiggyBank,
+  Square,
   TrendingUp,
   Wallet as WalletIcon,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { formatRupiah, formatShortDate, formatTime, isSameDay } from '../lib/format';
+import { formatShortDate, formatTime, isSameDay } from '../lib/format';
 import type { NavTab } from '../types/models';
 import { QuickCaptureBar } from './QuickCaptureBar';
+import { Btn, Chip, EmptyState, Mascot, Money, SectionTitle } from './ui';
 
 interface TodayViewProps {
   onNavigate: (tab: NavTab) => void;
@@ -60,198 +65,247 @@ export const TodayView: React.FC<TodayViewProps> = ({ onNavigate }) => {
       });
   }, [tasks]);
 
-  const todayLabel = today.toLocaleDateString('id-ID', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
+  const completedTodayCount = useMemo(
+    () => tasks.filter((t) => t.status === 'done').length,
+    [tasks]
+  );
 
   const walletMap = useMemo(() => new Map(wallets.map((w) => [w.id, w.name])), [wallets]);
 
+  const dayName = today.toLocaleDateString('id-ID', { weekday: 'long' });
+  const monthYear = today.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+  const dateNum = String(today.getDate()).padStart(2, '0');
+  const isSunday = today.getDay() === 0;
+
   return (
     <div className="space-y-6">
-      {/* Header Sambutan */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-sm font-medium text-slate-500">{todayLabel}</p>
-          <h1 className="mt-0.5 text-2xl font-bold tracking-tight text-slate-900">
-            Ringkasan hari ini
-          </h1>
+      {/* HERO UTAMA: Kalender Sobek Harian + Papan Kekayaan */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        {/* Kiri: Lembar Kalender Sobek Raksasa */}
+        <div className="kk-card relative bg-white pt-2 lg:col-span-4">
+          <div className="kk-rings">
+            <span />
+            <span />
+            <span />
+          </div>
+          <div className="mt-2 border-y-2 border-ink bg-merah px-4 py-2 text-center text-white">
+            <p className="font-display text-xl font-900 uppercase tracking-wider">{monthYear}</p>
+          </div>
+          <div className="relative flex items-center justify-between px-5 py-4">
+            <div>
+              <p
+                className={`font-display text-7xl font-900 leading-none sm:text-8xl ${
+                  isSunday ? 'text-merah' : 'text-ink'
+                }`}
+              >
+                {dateNum}
+              </p>
+              <p className="mt-1 font-display text-2xl font-800 uppercase text-ink">{dayName}</p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                <Chip tone="yellow">{upcomingTasks.length} menunggu</Chip>
+                {completedTodayCount > 0 && <Chip tone="lime">{completedTodayCount} beres</Chip>}
+              </div>
+            </div>
+            <Mascot pose="hello" className="-mr-2 h-32 w-32 shrink-0 sm:h-36 sm:w-36" />
+          </div>
+          <div className="flex items-center justify-between border-t-2 border-dashed border-ink/25 bg-wall/70 px-4 py-2.5">
+            <span className="text-xs font-extrabold text-abu">Uji bunyi pengingat</span>
+            <Btn
+              size="sm"
+              variant="red"
+              onClick={() => triggerTestAlarm()}
+              icon={<BellRing className="h-3.5 w-3.5" />}
+            >
+              Tes Pop-up Alarm
+            </Btn>
+          </div>
         </div>
-        <button
-          onClick={() => triggerTestAlarm()}
-          className="inline-flex items-center justify-center gap-2 self-start rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100 sm:self-auto"
-        >
-          <BellRing className="h-4 w-4 text-amber-600" />
-          Tes Pop-up Alarm
-        </button>
+
+        {/* Kanan: Papan Kekayaan & Bento Kas */}
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3 lg:col-span-8">
+          {/* Kartu Besar Net Worth */}
+          <div className="kk-card kk-dots-light relative overflow-hidden bg-biru p-5 text-white sm:col-span-3">
+            <span className="kk-tape -top-2.5 right-10 hidden sm:block" />
+            <div className="relative flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+              <div className="pr-24 sm:pr-36">
+                <Chip tone="yellow">
+                  <TrendingUp className="h-3 w-3" />
+                  TOTAL HARTA BERSIH
+                </Chip>
+                <p className="mt-2 font-display text-4xl font-900 leading-none sm:text-5xl">
+                  <Money value={stats.netWorth} masked={privacyMode} />
+                </p>
+                <p className="mt-2 text-xs font-semibold text-white/85">
+                  Gabungan {wallets.length} dompet aktif + {investmentPockets.length} kantong investasi manual
+                </p>
+              </div>
+              <Mascot
+                pose="coins"
+                className="absolute -bottom-6 right-1 h-28 w-28 sm:-bottom-7 sm:right-3 sm:h-36 sm:w-36"
+              />
+            </div>
+          </div>
+
+          {/* 3 Kotak Kas Warna Solid */}
+          <button
+            onClick={() => onNavigate('finance')}
+            className="kk-flat group bg-kuning p-4 text-left transition hover:-translate-y-0.5 hover:shadow-[3px_3px_0_#16161D]"
+          >
+            <div className="flex items-center justify-between text-xs font-extrabold text-ink">
+              <span>SALDO DOMPET</span>
+              <WalletIcon className="h-4 w-4" />
+            </div>
+            <p className="mt-2 font-display text-2xl font-900 leading-none text-ink sm:text-3xl">
+              <Money value={stats.totalWallets} masked={privacyMode} />
+            </p>
+            <p className="mt-1.5 inline-flex items-center gap-1 text-xs font-bold text-ink/80 group-hover:underline">
+              {wallets.length} dompet siap pakai <ArrowRight className="h-3 w-3" />
+            </p>
+          </button>
+
+          <button
+            onClick={() => onNavigate('invest')}
+            className="kk-flat group bg-hijau p-4 text-left text-white transition hover:-translate-y-0.5 hover:shadow-[3px_3px_0_#16161D]"
+          >
+            <div className="flex items-center justify-between text-xs font-extrabold">
+              <span>PORTOFOLIO</span>
+              <PiggyBank className="h-4 w-4 text-kuning" />
+            </div>
+            <p className="mt-2 font-display text-2xl font-900 leading-none sm:text-3xl">
+              <Money value={stats.totalInvest} masked={privacyMode} />
+            </p>
+            <p className="mt-1.5 text-xs font-bold text-white/90">
+              <Money value={stats.investGain} masked={privacyMode} sign /> dari modal
+            </p>
+          </button>
+
+          <button
+            onClick={() => onNavigate('finance')}
+            className="kk-flat group bg-white p-4 text-left transition hover:-translate-y-0.5 hover:shadow-[3px_3px_0_#16161D]"
+          >
+            <div className="flex items-center justify-between text-xs font-extrabold text-merah">
+              <span>KELUAR HARI INI</span>
+              <CreditCard className="h-4 w-4" />
+            </div>
+            <p className="mt-2 font-display text-2xl font-900 leading-none text-ink sm:text-3xl">
+              <Money value={stats.todayExpense} masked={privacyMode} />
+            </p>
+            <p className="mt-1.5 text-xs font-bold text-abu group-hover:text-ink">
+              Ketuk untuk buka buku kas
+            </p>
+          </button>
+        </div>
       </div>
 
-      {/* Quick Capture Bar */}
+      {/* Pita Catat Kilat */}
       <QuickCaptureBar />
 
-      {/* Strip Ringkasan Kekayaan & Arus Kas */}
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl bg-[#143D32] p-4 text-white">
-          <div className="flex items-center justify-between text-xs text-emerald-100/80">
-            <span>Total kekayaan bersih</span>
-            <TrendingUp className="h-4 w-4 text-emerald-300" />
-          </div>
-          <p className="tabular-nums mt-2 text-2xl font-bold tracking-tight">
-            {formatRupiah(stats.netWorth, privacyMode)}
-          </p>
-          <p className="mt-1 text-xs text-emerald-200/90">
-            Dompet + {investmentPockets.length} kantong investasi
-          </p>
-        </div>
-
-        <button
-          onClick={() => onNavigate('finance')}
-          className="rounded-2xl border border-[#E4E7EC] bg-white p-4 text-left transition hover:border-slate-300"
-        >
-          <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Saldo likuid (dompet)</span>
-            <WalletIcon className="h-4 w-4 text-blue-600" />
-          </div>
-          <p className="tabular-nums mt-2 text-xl font-bold text-slate-900">
-            {formatRupiah(stats.totalWallets, privacyMode)}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">{wallets.length} dompet aktif</p>
-        </button>
-
-        <button
-          onClick={() => onNavigate('invest')}
-          className="rounded-2xl border border-[#E4E7EC] bg-white p-4 text-left transition hover:border-slate-300"
-        >
-          <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Portofolio investasi</span>
-            <PiggyBank className="h-4 w-4 text-[#143D32]" />
-          </div>
-          <p className="tabular-nums mt-2 text-xl font-bold text-slate-900">
-            {formatRupiah(stats.totalInvest, privacyMode)}
-          </p>
-          <p
-            className={`tabular-nums mt-1 text-xs font-medium ${
-              stats.investGain >= 0 ? 'text-emerald-700' : 'text-red-600'
-            }`}
-          >
-            {stats.investGain >= 0 ? '+' : ''}
-            {formatRupiah(stats.investGain, privacyMode)} dari modal
-          </p>
-        </button>
-
-        <button
-          onClick={() => onNavigate('finance')}
-          className="rounded-2xl border border-[#E4E7EC] bg-white p-4 text-left transition hover:border-slate-300"
-        >
-          <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Pengeluaran hari ini</span>
-            <CreditCard className="h-4 w-4 text-orange-600" />
-          </div>
-          <p className="tabular-nums mt-2 text-xl font-bold text-slate-900">
-            {formatRupiah(stats.todayExpense, privacyMode)}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            {upcomingTasks.length} agenda aktif menunggu
-          </p>
-        </button>
-      </div>
-
-      {/* Konten Utama 2 Kolom Asimetris */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* Kolom Kiri (2/3): Agenda & Tagihan Aktif */}
-        <section className="space-y-3 lg:col-span-2">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-slate-900">Agenda, tugas & tagihan mendatang</h2>
-            <button
-              onClick={() => onNavigate('calendar')}
-              className="text-xs font-semibold text-[#2563EB] hover:underline"
-            >
-              Buka kalender lengkap
-            </button>
-          </div>
+      {/* AREA KERJA 2 KOLOM: Papan Agenda vs Tiket Dompet & Struk */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Kolom Kiri (7/12): Agenda & Kupon Tagihan */}
+        <section className="lg:col-span-7">
+          <SectionTitle
+            title="Papan Agenda & Tagihan"
+            action={
+              <Btn
+                size="sm"
+                variant="blue"
+                onClick={() => onNavigate('calendar')}
+                icon={<ArrowRight className="h-3.5 w-3.5" />}
+              >
+                Kalender penuh
+              </Btn>
+            }
+          />
 
           {upcomingTasks.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
-              <p className="text-sm font-medium text-slate-700">Semua agenda sudah selesai.</p>
-              <p className="mt-1 text-xs text-slate-500">
-                Ketik di kotak Catat Cepat di atas untuk menambah jadwal atau tagihan baru.
-              </p>
-            </div>
+            <EmptyState
+              pose="sleep"
+              title="Tidak ada agenda tersisa!"
+              desc="Cika lagi rebahan. Ketik jadwal atau pengeluaran baru di kotak Catat Kilat di atas."
+              action={
+                <Btn variant="yellow" onClick={() => onNavigate('calendar')}>
+                  Tambah jadwal baru
+                </Btn>
+              }
+            />
           ) : (
-            <div className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-[#E4E7EC] bg-white">
+            <div className="space-y-3">
               {upcomingTasks.slice(0, 6).map((task) => {
                 const isBill = task.task_type === 'bill';
                 const isInvest = task.task_type === 'invest_plan';
+                const spineColor =
+                  isBill || task.priority === 'critical'
+                    ? 'bg-merah'
+                    : isInvest
+                      ? 'bg-hijau'
+                      : 'bg-biru';
+
                 return (
                   <div
                     key={task.id}
-                    className="flex flex-col gap-3 p-4 transition hover:bg-slate-50/70 sm:flex-row sm:items-center sm:justify-between"
+                    className="kk-flat relative flex overflow-hidden bg-white transition hover:shadow-[3px_3px_0_#16161D]"
                   >
-                    <div className="flex items-start gap-3">
-                      <button
-                        onClick={() => toggleTaskStatus(task.id)}
-                        className="mt-0.5 text-slate-400 transition hover:text-[#143D32]"
-                        aria-label={`Tandai selesai ${task.title}`}
-                      >
-                        {task.status === 'done' ? (
-                          <CheckCircle2 className="h-5 w-5 text-[#143D32]" />
-                        ) : (
-                          <Circle className="h-5 w-5" />
-                        )}
-                      </button>
-                      <div>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-sm font-semibold text-slate-900">{task.title}</span>
-                          {task.priority === 'critical' && (
-                            <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700">
-                              Kritis
-                            </span>
+                    <div className={`w-2.5 shrink-0 border-r-2 border-ink ${spineColor}`} />
+                    <div className="flex flex-1 flex-col justify-between gap-3 p-3.5 sm:flex-row sm:items-center">
+                      <div className="flex items-start gap-3">
+                        <button
+                          onClick={() => toggleTaskStatus(task.id)}
+                          className="mt-0.5 text-ink hover:text-hijau"
+                          aria-label={`Tandai selesai ${task.title}`}
+                        >
+                          {task.status === 'done' ? (
+                            <CheckSquare className="h-5 w-5 text-hijau" />
+                          ) : (
+                            <Square className="h-5 w-5" />
                           )}
-                          {isBill && (
-                            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                              Tagihan
+                        </button>
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-sm font-extrabold text-ink">{task.title}</span>
+                            {task.priority === 'critical' && <Chip tone="red">Kritis</Chip>}
+                            {isBill && <Chip tone="yellow">Tagihan</Chip>}
+                            {isInvest && <Chip tone="green">Rencana Nabung</Chip>}
+                          </div>
+
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2.5 text-xs font-bold text-abu">
+                            <span className="inline-flex items-center gap-1">
+                              <CalendarClock className="h-3.5 w-3.5 text-biru" />
+                              {formatShortDate(task.start_at)}
+                              {task.start_at ? ` • ${formatTime(task.start_at)}` : ''}
                             </span>
-                          )}
-                          {isInvest && (
-                            <span className="rounded-full bg-[#E7F3EE] px-2 py-0.5 text-[11px] font-semibold text-[#143D32]">
-                              Rencana investasi
-                            </span>
-                          )}
-                        </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-500">
-                          <span className="inline-flex items-center gap-1">
-                            <CalendarClock className="h-3.5 w-3.5" />
-                            {formatShortDate(task.start_at)}
-                            {task.start_at ? ` • ${formatTime(task.start_at)}` : ''}
-                          </span>
-                          {task.linked_amount ? (
-                            <span className="tabular-nums font-semibold text-slate-700">
-                              {formatRupiah(task.linked_amount, privacyMode)}
-                              {task.linked_wallet_id ? ` (${walletMap.get(task.linked_wallet_id) || ''})` : ''}
-                            </span>
-                          ) : null}
+                            {task.linked_amount ? (
+                              <span className="rounded-md border-[1.5px] border-ink bg-kuning/40 px-2 py-0.5 text-ink">
+                                <Money value={task.linked_amount} masked={privacyMode} />
+                                {task.linked_wallet_id
+                                  ? ` • ${walletMap.get(task.linked_wallet_id) || ''}`
+                                  : ''}
+                              </span>
+                            ) : null}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="flex items-center gap-2 self-end sm:self-auto">
-                      {isBill && task.linked_amount && task.linked_amount > 0 && (
-                        <button
-                          onClick={() => payLinkedTask(task)}
-                          className="rounded-lg bg-[#143D32] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#0f2f26]"
+                      <div className="flex shrink-0 items-center gap-1.5 self-end sm:self-auto">
+                        {isBill && task.linked_amount && task.linked_amount > 0 && (
+                          <Btn
+                            size="sm"
+                            variant="green"
+                            onClick={() => payLinkedTask(task)}
+                          >
+                            Bayar 1-klik
+                          </Btn>
+                        )}
+                        <Btn
+                          size="sm"
+                          variant="paper"
+                          onClick={() => triggerTestAlarm(task)}
+                          icon={<BellRing className="h-3.5 w-3.5 text-merah" />}
+                          title="Munculkan pop-up alarm"
                         >
-                          Bayar 1-klik
-                        </button>
-                      )}
-                      <button
-                        onClick={() => triggerTestAlarm(task)}
-                        className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
-                        title="Munculkan pop-up pengingat untuk agenda ini"
-                      >
-                        Pop-up
-                      </button>
+                          Pop-up
+                        </Btn>
+                      </div>
                     </div>
                   </div>
                 );
@@ -260,79 +314,114 @@ export const TodayView: React.FC<TodayViewProps> = ({ onNavigate }) => {
           )}
         </section>
 
-        {/* Kolom Kanan (1/3): Ringkasan Dompet & Transaksi Terakhir */}
-        <aside className="space-y-5">
-          <div className="rounded-2xl border border-[#E4E7EC] bg-white p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900">Dompet kamu</h3>
-              <button
-                onClick={() => onNavigate('finance')}
-                className="text-xs font-semibold text-[#143D32] hover:underline"
-              >
-                Kelola
-              </button>
-            </div>
+        {/* Kolom Kanan (5/12): Tiket Dompet & Struk Belanja Terakhir */}
+        <aside className="space-y-6 lg:col-span-5">
+          {/* Tiket Dompet */}
+          <div>
+            <SectionTitle
+              title="Dompet Siap Pakai"
+              action={
+                <Btn size="sm" variant="yellow" onClick={() => onNavigate('finance')}>
+                  Kelola
+                </Btn>
+              }
+            />
             <div className="space-y-2.5">
               {wallets.map((w) => (
                 <div
                   key={w.id}
-                  className="flex items-center justify-between rounded-xl bg-[#F7F8FA] px-3 py-2.5"
+                  onClick={() => onNavigate('finance')}
+                  className="kk-ticket flex cursor-pointer items-center justify-between px-5 py-3 transition hover:bg-kuning/15"
                 >
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-3">
                     <span
-                      className="flex h-8 w-8 items-center justify-center rounded-lg text-white"
+                      className="flex h-9 w-9 items-center justify-center rounded-xl border-2 border-ink text-white"
                       style={{ backgroundColor: w.color }}
                     >
                       <Landmark className="h-4 w-4" />
                     </span>
                     <div>
-                      <p className="text-sm font-semibold text-slate-900">{w.name}</p>
-                      <p className="text-[11px] capitalize text-slate-500">
+                      <p className="text-sm font-extrabold text-ink">{w.name}</p>
+                      <p className="text-[11px] font-bold uppercase text-abu">
                         {w.type === 'ewallet' ? 'E-Wallet' : w.type === 'cash' ? 'Tunai' : w.type}
                       </p>
                     </div>
                   </div>
-                  <span className="tabular-nums text-sm font-bold text-slate-900">
-                    {formatRupiah(w.balance, privacyMode)}
-                  </span>
+                  <Money
+                    value={w.balance}
+                    masked={privacyMode}
+                    className="font-display text-2xl font-900 text-ink"
+                  />
                 </div>
               ))}
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[#E4E7EC] bg-white p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900">Transaksi terakhir</h3>
-              <button
-                onClick={() => onNavigate('finance')}
-                className="text-xs font-semibold text-[#143D32] hover:underline"
-              >
-                Semua
-              </button>
-            </div>
-            <div className="space-y-2.5">
-              {transactions.slice(0, 4).map((tx) => (
-                <div key={tx.id} className="flex items-center justify-between text-sm">
-                  <div className="min-w-0 pr-2">
-                    <p className="truncate font-medium text-slate-800">{tx.note || tx.type}</p>
-                    <p className="text-xs text-slate-500">
-                      {walletMap.get(tx.wallet_id) || 'Dompet'} • {formatShortDate(tx.transacted_at)}
-                    </p>
-                  </div>
-                  <span
-                    className={`tabular-nums shrink-0 font-semibold ${
-                      tx.type === 'income'
-                        ? 'text-emerald-700'
-                        : tx.type === 'expense'
-                          ? 'text-slate-900'
-                          : 'text-blue-700'
-                    }`}
-                  >
-                    {tx.type === 'income' ? '+' : tx.type === 'expense' ? '-' : ''}
-                    {formatRupiah(tx.amount, privacyMode)}
-                  </span>
+          {/* Struk Transaksi Terakhir (Zig-Zag Receipt) */}
+          <div className="pb-3">
+            <div className="kk-receipt p-4">
+              <div className="flex items-center justify-between border-b-2 border-dashed border-ink/30 pb-2.5">
+                <div>
+                  <p className="font-display text-xl font-900 uppercase">STRUK CATATAN TERAKHIR</p>
+                  <p className="text-[11px] font-bold text-abu">4 mutasi terbaru di buku kas</p>
                 </div>
-              ))}
+                <button
+                  onClick={() => onNavigate('finance')}
+                  className="text-xs font-extrabold text-biru underline"
+                >
+                  Lihat semua
+                </button>
+              </div>
+
+              {transactions.length === 0 ? (
+                <p className="py-6 text-center text-xs font-bold text-abu">
+                  Belum ada catatan transaksi.
+                </p>
+              ) : (
+                <div className="mt-2 divide-y divide-dashed divide-ink/20">
+                  {transactions.slice(0, 4).map((tx) => (
+                    <div key={tx.id} className="flex items-center justify-between gap-2 py-2.5 text-xs">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span
+                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-ink ${
+                            tx.type === 'income'
+                              ? 'bg-hijau text-white'
+                              : tx.type === 'transfer'
+                                ? 'bg-biru text-white'
+                                : 'bg-kuning text-ink'
+                          }`}
+                        >
+                          {tx.type === 'income' ? (
+                            <ArrowDownLeft className="h-3.5 w-3.5" />
+                          ) : tx.type === 'transfer' ? (
+                            <ArrowLeftRight className="h-3.5 w-3.5" />
+                          ) : (
+                            <ArrowUpRight className="h-3.5 w-3.5" />
+                          )}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate font-extrabold text-ink">{tx.note || tx.type}</p>
+                          <p className="text-[11px] font-semibold text-abu">
+                            {walletMap.get(tx.wallet_id) || 'Dompet'} • {formatShortDate(tx.transacted_at)}
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={`tabular-nums shrink-0 font-extrabold ${
+                          tx.type === 'income'
+                            ? 'text-hijau'
+                            : tx.type === 'transfer'
+                              ? 'text-biru'
+                              : 'text-ink'
+                        }`}
+                      >
+                        {tx.type === 'income' ? '+' : tx.type === 'expense' ? '-' : ''}
+                        <Money value={tx.amount} masked={privacyMode} />
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </aside>

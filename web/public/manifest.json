@@ -4,8 +4,8 @@
   "description": "Aplikasi pencatatan agenda anti-lupa, keuangan multi-dompet, dan investasi manual.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#F7F8FA",
-  "theme_color": "#143D32",
+  "background_color": "#EEF1F6",
+  "theme_color": "#16161D",
   "orientation": "portrait-primary",
   "icons": [
     {
@@ -13,6 +13,12 @@
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"
+    },
+    {
+      "src": "/mascot/cika-head.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }

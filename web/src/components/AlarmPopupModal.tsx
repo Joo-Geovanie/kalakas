@@ -1,7 +1,8 @@
 import React from 'react';
-import { BellRing, CheckCircle2, Clock, CreditCard, X } from 'lucide-react';
+import { BellRing, CheckCircle2, Clock, CreditCard, Volume2, X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { formatRupiah, formatTime } from '../lib/format';
+import { formatTime } from '../lib/format';
+import { Btn, Chip, Mascot, Money } from './ui';
 
 export const AlarmPopupModal: React.FC = () => {
   const { activeAlarm, acknowledgeAlarm, snoozeAlarm, payLinkedTask, wallets, privacyMode } = useStore();
@@ -13,29 +14,43 @@ export const AlarmPopupModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs"
+      className="kk-overlay z-50"
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="alarm-title"
     >
-      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-2xl">
-        {/* Header Alarm */}
-        <div className="flex items-center justify-between border-b border-amber-100 bg-amber-50/90 px-5 py-4">
+      <div className="kk-card kk-pop relative w-full max-w-md overflow-hidden">
+        {/* Pita peringatan kuning-hitam di bibir atas */}
+        <div
+          className="h-3 w-full border-b-2 border-ink"
+          style={{
+            backgroundImage:
+              'repeating-linear-gradient(-45deg, #FFC21A 0 12px, #16161D 12px 24px)',
+          }}
+        />
+
+        {/* Header Merah Kalender + Maskot Cika Alarm */}
+        <div className="kk-dots-light relative flex items-center justify-between gap-3 border-b-2 border-ink bg-merah px-5 py-4 text-white">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500 text-white shadow-xs">
-              <BellRing className="h-5 w-5 animate-bounce" />
-            </div>
+            <Mascot pose="alarm" className="kk-wiggle -my-3 h-20 w-20 shrink-0" />
             <div>
-              <p className="text-sm font-bold text-amber-950">Pengingat Anti-Lupa</p>
-              <p className="text-xs text-amber-800">
+              <div className="inline-flex items-center gap-1.5 rounded-full border-2 border-ink bg-kuning px-2.5 py-0.5 text-[11px] font-extrabold text-ink">
+                <Volume2 className="h-3.5 w-3.5" />
+                ALARM ANTI-LUPA
+              </div>
+              <p className="mt-1 font-display text-2xl font-900 leading-none">
+                Waktunya cek agenda!
+              </p>
+              <p className="mt-1 text-xs font-semibold text-white/90">
                 {task.start_at ? `Jadwal pukul ${formatTime(task.start_at)}` : 'Pengingat aktif'}
-                {reminder.is_persistent ? ` • Ulang tiap ${reminder.snooze_interval_min} mnt` : ''}
+                {reminder.is_persistent ? ` • Bunyi ulang tiap ${reminder.snooze_interval_min} mnt` : ''}
               </p>
             </div>
           </div>
+
           <button
             onClick={() => acknowledgeAlarm(reminder.id, false)}
-            className="rounded-lg p-1.5 text-amber-800 hover:bg-amber-200/60"
+            className="self-start rounded-lg border-2 border-ink bg-white p-1.5 text-ink hover:bg-kuning"
             aria-label="Tutup pengingat"
           >
             <X className="h-4 w-4" />
@@ -43,79 +58,91 @@ export const AlarmPopupModal: React.FC = () => {
         </div>
 
         {/* Isi Agenda */}
-        <div className="px-5 py-5">
-          <div className="mb-2 flex flex-wrap items-center gap-2">
-            <span
-              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+        <div className="bg-white px-5 py-5">
+          <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
+            <Chip
+              tone={
                 task.priority === 'critical'
-                  ? 'bg-red-50 text-red-700 ring-1 ring-red-200'
+                  ? 'red'
                   : task.priority === 'high'
-                    ? 'bg-amber-50 text-amber-800 ring-1 ring-amber-200'
-                    : 'bg-blue-50 text-blue-700 ring-1 ring-blue-200'
-              }`}
+                    ? 'yellow'
+                    : 'blue'
+              }
             >
-              Prioritas {task.priority === 'critical' ? 'Kritis' : task.priority === 'high' ? 'Tinggi' : 'Normal'}
-            </span>
-            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
-              {task.category_tag}
-            </span>
+              <BellRing className="h-3 w-3" />
+              Prioritas{' '}
+              {task.priority === 'critical'
+                ? 'Kritis'
+                : task.priority === 'high'
+                  ? 'Tinggi'
+                  : 'Normal'}
+            </Chip>
+            <Chip tone="paper">{task.category_tag}</Chip>
+            {reminder.nag_count > 0 && (
+              <Chip tone="ink">Panggilan ke-{reminder.nag_count + 1}</Chip>
+            )}
           </div>
 
-          <h2 id="alarm-title" className="text-lg font-bold leading-snug text-slate-900">
+          <h2 id="alarm-title" className="font-display text-3xl font-900 leading-tight text-ink">
             {task.title}
           </h2>
 
           {task.notes && (
-            <p className="mt-2 text-sm leading-relaxed text-slate-600">{task.notes}</p>
+            <p className="mt-2 rounded-xl border-2 border-dashed border-ink/25 bg-wall px-3.5 py-2.5 text-sm font-medium text-ink/80">
+              {task.notes}
+            </p>
           )}
 
-          {/* Aksi Khusus Tagihan / Investasi Terhubung */}
+          {/* Kupon Tiket Tagihan Terhubung */}
           {task.task_type === 'bill' && task.linked_amount && task.linked_amount > 0 && (
-            <div className="mt-4 rounded-xl border border-[#143D32]/15 bg-[#E7F3EE]/60 p-3.5">
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-slate-600">Nominal tagihan</span>
-                <span className="tabular-nums font-bold text-[#143D32]">
-                  {formatRupiah(task.linked_amount, privacyMode)}
-                </span>
+            <div className="kk-ticket mt-4 bg-kuning/30 px-5 py-3.5">
+              <div className="flex items-center justify-between text-xs font-bold text-ink/75">
+                <span>Kupon bayar cepat</span>
+                {linkedWallet && <span>Dompet: {linkedWallet.name}</span>}
               </div>
-              {linkedWallet && (
-                <p className="mt-1 text-xs text-slate-600">
-                  Potong otomatis dari dompet <span className="font-semibold">{linkedWallet.name}</span>
-                </p>
-              )}
-              <button
+              <div className="mt-1 flex items-baseline justify-between">
+                <span className="text-xs font-bold">Nominal tagihan</span>
+                <Money
+                  value={task.linked_amount}
+                  masked={privacyMode}
+                  className="font-display text-3xl font-900 text-ink"
+                />
+              </div>
+              <Btn
+                variant="green"
                 onClick={() => payLinkedTask(task)}
-                className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[#143D32] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#0f2f26]"
+                icon={<CreditCard className="h-4 w-4" />}
+                className="mt-3 w-full"
               >
-                <CreditCard className="h-4 w-4" />
-                Bayar sekarang & catat pengeluaran
-              </button>
+                Bayar sekarang & stempel LUNAS
+              </Btn>
             </div>
           )}
 
           {/* Tombol Aksi Utama */}
           <div className="mt-5 grid grid-cols-2 gap-2.5">
-            <button
+            <Btn
+              variant="ink"
               onClick={() => acknowledgeAlarm(reminder.id, true)}
-              className="col-span-2 flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800"
+              icon={<CheckCircle2 className="h-4 w-4" />}
+              className="col-span-2 py-3 text-sm"
             >
-              <CheckCircle2 className="h-4 w-4" />
               Tandai selesai
-            </button>
-            <button
+            </Btn>
+            <Btn
+              variant="yellow"
               onClick={() => snoozeAlarm(reminder.id, 10)}
-              className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              icon={<Clock className="h-4 w-4" />}
             >
-              <Clock className="h-4 w-4 text-amber-600" />
               Tunda 10 mnt
-            </button>
-            <button
+            </Btn>
+            <Btn
+              variant="paper"
               onClick={() => snoozeAlarm(reminder.id, 60)}
-              className="flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              icon={<Clock className="h-4 w-4 text-biru" />}
             >
-              <Clock className="h-4 w-4 text-blue-600" />
               Tunda 1 jam
-            </button>
+            </Btn>
           </div>
         </div>
       </div>
