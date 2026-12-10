@@ -203,6 +203,71 @@ telegramRoutes.post('/webhook', async (c) => {
     return c.json({ ok: true });
   }
 
+  // C2. Perintah /olahraga atau catat cepat olahraga via chat ("olahraga jalan 30 menit 2.5km" / "gym 45 menit")
+  if (text === '/olahraga') {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const { data: wLogs } = await sb
+      .from('workout_logs')
+      .select('title, duration_min, distance_km')
+      .eq('user_id', userId)
+      .gte('logged_at', start.toISOString());
+
+    if (!wLogs?.length) {
+      await sendTelegramMessage(
+        chatId,
+        '🏃 Belum ada catatan olahraga hari ini.\nKetik contoh: <code>olahraga jalan 25 menit 2km</code> atau <code>gym 45 menit</code>'
+      );
+    } else {
+      const totalMin = wLogs.reduce((s, w) => s + Number(w.duration_min || 0), 0);
+      const totalKm = wLogs.reduce((s, w) => s + Number(w.distance_km || 0), 0);
+      await sendTelegramMessage(
+        chatId,
+        [
+          `💪 <b>Olahraga Hari Ini: ${totalMin} menit${totalKm > 0 ? ` (${totalKm.toFixed(1)} km)` : ''}</b>`,
+          '',
+          ...wLogs.map(
+            (w) =>
+              `• ${w.title}: <b>${w.duration_min} mnt</b>${w.distance_km ? ` (${w.distance_km} km)` : ''}`
+          ),
+        ].join('\n')
+      );
+    }
+    return c.json({ ok: true });
+  }
+
+  const workoutMatch = text.match(
+    /^(?:olahraga\s+)?(jalan(?:\s+kaki)?|lari|jogging|gym|sepeda|renang|stretching)\b.*?(\d+)\s*(?:menit|mnt|min)\b(?:.*?(\d+(?:[.,]\d+)?)\s*km\b)?/i
+  );
+  if (workoutMatch) {
+    const rawAct = workoutMatch[1].toLowerCase();
+    const mins = Number(workoutMatch[2]);
+    const km = workoutMatch[3] ? Number(workoutMatch[3].replace(',', '.')) : null;
+    const actMap: Record<string, string> = {
+      jalan: 'jalan',
+      'jalan kaki': 'jalan',
+      lari: 'lari',
+      jogging: 'lari',
+      gym: 'gym',
+      sepeda: 'sepeda',
+      renang: 'renang',
+      stretching: 'stretching',
+    };
+    const activityType = actMap[rawAct] || 'olahraga_ringan';
+    await sb.from('workout_logs').insert({
+      user_id: userId,
+      activity_type: activityType,
+      title: `Olahraga ${rawAct}`,
+      duration_min: mins,
+      distance_km: km,
+    });
+    await sendTelegramMessage(
+      chatId,
+      `💪 <b>Olahraga tercatat!</b>\nAktivitas: ${rawAct}\nDurasi: <b>${mins} menit</b>${km ? `\nJarak: <b>${km} km</b>` : ''}`
+    );
+    return c.json({ ok: true });
+  }
+
   // D. Natural Language Quick Capture (Transaksi atau Agenda)
   const parsed = parseQuickText(text);
   if (!parsed) {

@@ -10,6 +10,7 @@ export type MascotPose =
   | 'sleep'
   | 'chill'
   | 'write'
+  | 'sport'
   | 'shield'
   | 'head';
 

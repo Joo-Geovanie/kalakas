@@ -44,6 +44,42 @@ jobs:
           fi
           npx cap sync android
 
+      - name: Pasang Ikon Aplikasi & Notifikasi Maskot Cika
+        working-directory: web
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 - << 'PY'
+          from pathlib import Path
+          from PIL import Image
+
+          src = Image.open("public/mascot/cika-head.png").convert("RGBA")
+          res = Path("android/app/src/main/res")
+
+          sizes = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+          for folder, px in sizes.items():
+              d = res / folder
+              d.mkdir(parents=True, exist_ok=True)
+              icon = src.resize((px, px), Image.LANCZOS)
+              for fname in ("ic_launcher.png", "ic_launcher_round.png", "ic_launcher_foreground.png"):
+                  icon.save(d / fname)
+
+          # Ikon kecil status bar notifikasi (putih siluet bersih di atas alpha)
+          drawable = res / "drawable"
+          drawable.mkdir(parents=True, exist_ok=True)
+          stat = src.resize((72, 72), Image.LANCZOS)
+          alpha = stat.split()[3]
+          white_stat = Image.new("RGBA", (72, 72), (255, 255, 255, 0))
+          white_stat.putalpha(alpha)
+          white_stat.save(drawable / "ic_stat_cika.png")
+          print("Ikon maskot Cika berhasil dipasang ke Android res!")
+          PY
+
       - name: Build Android APK (Langsung bisa di-install tanpa Play Store)
         working-directory: web/android
         run: |

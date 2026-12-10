@@ -140,4 +140,35 @@ export interface AdminOverview {
   users: AdminUserSummary[];
 }
 
-export type NavTab = 'today' | 'calendar' | 'finance' | 'invest' | 'admin' | 'settings';
+export type WorkoutActivityType =
+  | 'jalan'
+  | 'lari'
+  | 'gym'
+  | 'sepeda'
+  | 'renang'
+  | 'stretching'
+  | 'olahraga_ringan'
+  | 'lainnya';
+
+export interface WorkoutLog {
+  id: string;
+  activity_type: WorkoutActivityType;
+  title: string;
+  duration_min: number;
+  distance_km: number | null;
+  calories: number | null;
+  notes: string;
+  logged_at: string;
+}
+
+export interface DailyHabit {
+  id: string;
+  title: string;
+  target_label: string;
+  color: string;
+  reminder_enabled: boolean;
+  reminder_time: string; // 'HH:MM'
+  completed_dates: string[]; // ['YYYY-MM-DD']
+}
+
+export type NavTab = 'today' | 'calendar' | 'finance' | 'invest' | 'workout' | 'admin' | 'settings';

@@ -3,6 +3,7 @@ import {
   Ban,
   BellRing,
   CalendarDays,
+  Dumbbell,
   Eye,
   EyeOff,
   Home,
@@ -19,6 +20,7 @@ import { FinanceView } from './components/FinanceView';
 import { InvestmentView } from './components/InvestmentView';
 import { SettingsView } from './components/SettingsView';
 import { TodayView } from './components/TodayView';
+import { WorkoutHabitView } from './components/WorkoutHabitView';
 import { Btn, Chip, Mascot } from './components/ui';
 import { useStore } from './context/StoreContext';
 import type { NavTab } from './types/models';
@@ -36,6 +38,7 @@ const BASE_NAV_ITEMS: NavMeta[] = [
   { id: 'calendar', label: 'Kalender Sobek', shortLabel: 'Kalender', dotColor: '#2346D8', icon: CalendarDays },
   { id: 'finance', label: 'Buku Kas & Dompet', shortLabel: 'Dompet', dotColor: '#FFC21A', icon: Wallet },
   { id: 'invest', label: 'Kebun Investasi', shortLabel: 'Investasi', dotColor: '#1E9E5A', icon: PiggyBank },
+  { id: 'workout', label: 'Gerak & Habit', shortLabel: 'Olahraga', dotColor: '#7CC242', icon: Dumbbell },
   { id: 'settings', label: 'Setelan & APK', shortLabel: 'Setelan', dotColor: '#16161D', icon: Settings },
 ];
 
@@ -60,15 +63,15 @@ export const App: React.FC = () => {
   const navItems = useMemo<NavMeta[]>(() => {
     if (profile?.role !== 'admin') return BASE_NAV_ITEMS;
     return [
-      ...BASE_NAV_ITEMS.slice(0, 4),
+      ...BASE_NAV_ITEMS.slice(0, 5),
       {
         id: 'admin',
         label: 'Pos Admin',
         shortLabel: 'Admin',
-        dotColor: '#7CC242',
+        dotColor: '#2346D8',
         icon: Shield,
       },
-      BASE_NAV_ITEMS[4],
+      BASE_NAV_ITEMS[5],
     ];
   }, [profile?.role]);
 
@@ -81,6 +84,12 @@ export const App: React.FC = () => {
     if (window.location.pathname === '/download') {
       setActiveTab('settings');
     }
+    const onQuickAction = (e: Event) => {
+      const detail = (e as CustomEvent<NavTab>).detail;
+      if (detail) setActiveTab(detail);
+    };
+    window.addEventListener('kalakas:quick-action', onQuickAction);
+    return () => window.removeEventListener('kalakas:quick-action', onQuickAction);
   }, []);
 
   if (loading) {
@@ -249,17 +258,14 @@ export const App: React.FC = () => {
         {activeTab === 'calendar' && <CalendarTasksView />}
         {activeTab === 'finance' && <FinanceView />}
         {activeTab === 'invest' && <InvestmentView />}
+        {activeTab === 'workout' && <WorkoutHabitView />}
         {activeTab === 'admin' && profile?.role === 'admin' && <AdminView />}
         {activeTab === 'settings' && <SettingsView />}
       </main>
 
       {/* Bottom Dock Mobile & Android */}
       <nav className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t-2 border-ink bg-white lg:hidden">
-        <div
-          className={`grid gap-1 px-2 pt-2 ${
-            navItems.length === 6 ? 'grid-cols-6' : 'grid-cols-5'
-          }`}
-        >
+        <div className="flex items-stretch justify-between gap-1 overflow-x-auto px-1.5 pt-2">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -267,7 +273,7 @@ export const App: React.FC = () => {
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id)}
-                className={`flex flex-col items-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-extrabold transition ${
+                className={`flex min-w-[54px] flex-1 flex-col items-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-extrabold transition ${
                   active
                     ? '-translate-y-1 border-2 border-ink bg-kuning text-ink shadow-[2px_2px_0_#16161D]'
                     : 'text-abu hover:text-ink'

@@ -6,8 +6,10 @@ import {
   ArrowUpRight,
   BellRing,
   CalendarClock,
+  Check,
   CheckSquare,
   CreditCard,
+  Dumbbell,
   Landmark,
   PiggyBank,
   Square,
@@ -15,7 +17,7 @@ import {
   Wallet as WalletIcon,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { formatShortDate, formatTime, isSameDay } from '../lib/format';
+import { formatShortDate, formatTime, isSameDay, toDateKey } from '../lib/format';
 import type { NavTab } from '../types/models';
 import { QuickCaptureBar } from './QuickCaptureBar';
 import { Btn, Chip, EmptyState, Mascot, Money, SectionTitle } from './ui';
@@ -30,13 +32,25 @@ export const TodayView: React.FC<TodayViewProps> = ({ onNavigate }) => {
     tasks,
     transactions,
     investmentPockets,
+    workoutLogs,
+    dailyHabits,
     privacyMode,
     toggleTaskStatus,
+    toggleHabitDate,
     payLinkedTask,
     triggerTestAlarm,
   } = useStore();
 
   const today = useMemo(() => new Date(), []);
+  const todayKey = useMemo(() => toDateKey(today), [today]);
+
+  const todayWorkout = useMemo(() => {
+    const logs = workoutLogs.filter((w) => isSameDay(new Date(w.logged_at), today));
+    return {
+      mins: logs.reduce((s, w) => s + w.duration_min, 0),
+      km: logs.reduce((s, w) => s + (w.distance_km || 0), 0),
+    };
+  }, [workoutLogs, today]);
 
   const stats = useMemo(() => {
     const totalWallets = wallets.reduce((sum, w) => sum + w.balance, 0);
@@ -199,6 +213,58 @@ export const TodayView: React.FC<TodayViewProps> = ({ onNavigate }) => {
 
       {/* Pita Catat Kilat */}
       <QuickCaptureBar />
+
+      {/* Strip Gerak & Daily Habit Hari Ini */}
+      <div className="kk-card flex flex-col justify-between gap-4 bg-white p-4 sm:flex-row sm:items-center">
+        <div className="flex items-center gap-3.5">
+          <Mascot pose="sport" className="h-16 w-16 shrink-0" />
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-display text-2xl font-900 uppercase">
+                Udah Olahraga Hari Ini?
+              </span>
+              <Chip tone={todayWorkout.mins > 0 ? 'green' : 'yellow'}>
+                <Dumbbell className="h-3 w-3" />
+                {todayWorkout.mins > 0
+                  ? `Sudah ${todayWorkout.mins} mnt${todayWorkout.km > 0 ? ` • ${todayWorkout.km.toFixed(1)} km` : ''}`
+                  : 'Belum gerak'}
+              </Chip>
+            </div>
+
+            {dailyHabits.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {dailyHabits.map((h) => {
+                  const done = h.completed_dates.includes(todayKey);
+                  return (
+                    <button
+                      key={h.id}
+                      type="button"
+                      onClick={() => toggleHabitDate(h.id, todayKey)}
+                      className={`inline-flex items-center gap-1 rounded-lg border-2 border-ink px-2.5 py-1 text-xs font-extrabold transition ${
+                        done
+                          ? 'bg-hijau text-white shadow-[2px_2px_0_#16161D]'
+                          : 'bg-wall text-ink hover:bg-kuning/40'
+                      }`}
+                    >
+                      {done && <Check className="h-3.5 w-3.5 stroke-[3]" />}
+                      {h.title}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <Btn
+          variant="green"
+          onClick={() => onNavigate('workout')}
+          icon={<ArrowRight className="h-4 w-4" />}
+          className="self-start sm:self-auto"
+        >
+          Catat gerak / gym
+        </Btn>
+      </div>
 
       {/* AREA KERJA 2 KOLOM: Papan Agenda vs Tiket Dompet & Struk */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

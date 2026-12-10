@@ -1,15 +1,20 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { createDemoSeed, type LocalStoreData } from '../lib/demoSeed';
+import { formatRupiah, isSameDay, toDateKey } from '../lib/format';
 import {
+  initAndroidQuickBarListeners,
   playAlarmSound,
+  scheduleDailyHabitNotification,
   scheduleDeviceReminder,
   showBrowserPopupNotification,
+  syncPinnedDailyNotificationBar,
 } from '../lib/notifications';
 import { isSupabaseEnabled, supabase } from '../lib/supabase';
 import type {
   AssetClass,
   Category,
+  DailyHabit,
   InvestmentLog,
   InvestmentPocket,
   Reminder,
@@ -21,10 +26,13 @@ import type {
   UserProfile,
   Wallet,
   WalletType,
+  WorkoutActivityType,
+  WorkoutLog,
 } from '../types/models';
 
 const LOCAL_STORAGE_KEY = 'kalakas_local_data_v1';
 const PRIVACY_KEY = 'kalakas_privacy_mode';
+const PINNED_BAR_KEY = 'kalakas_pinned_notif_bar';
 
 export interface ActiveAlarm {
   reminder: Reminder;
@@ -48,6 +56,12 @@ interface StoreContextValue {
   transactions: Transaction[];
   investmentPockets: InvestmentPocket[];
   investmentLogs: InvestmentLog[];
+  workoutLogs: WorkoutLog[];
+  dailyHabits: DailyHabit[];
+
+  pinnedNotifEnabled: boolean;
+  togglePinnedNotif: () => void;
+  previewPinnedNotif: () => Promise<void>;
 
   activeAlarm: ActiveAlarm | null;
   triggerTestAlarm: (task?: Task) => void;
@@ -117,6 +131,28 @@ interface StoreContextValue {
   }) => Promise<void>;
   deleteInvestmentPocket: (pocketId: string) => Promise<void>;
 
+  // Workout & Daily Habit actions
+  addWorkoutLog: (input: {
+    activity_type: WorkoutActivityType;
+    title: string;
+    duration_min: number;
+    distance_km?: number | null;
+    calories?: number | null;
+    notes?: string;
+    logged_at?: string;
+  }) => Promise<void>;
+  deleteWorkoutLog: (workoutId: string) => Promise<void>;
+  addDailyHabit: (input: {
+    title: string;
+    target_label: string;
+    color: string;
+    reminder_enabled: boolean;
+    reminder_time: string;
+  }) => Promise<void>;
+  toggleHabitDate: (habitId: string, dateKey?: string) => Promise<void>;
+  updateHabitReminder: (habitId: string, enabled: boolean, time: string) => Promise<void>;
+  deleteDailyHabit: (habitId: string) => Promise<void>;
+
   // Export & Reset
   exportAllJson: () => void;
   exportTransactionsCsv: () => void;
@@ -126,13 +162,21 @@ interface StoreContextValue {
 const StoreContext = createContext<StoreContextValue | null>(null);
 
 function loadLocalData(): LocalStoreData {
+  const seed = createDemoSeed();
   try {
     const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
-    if (raw) return JSON.parse(raw) as LocalStoreData;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<LocalStoreData>;
+      return {
+        ...seed,
+        ...parsed,
+        workoutLogs: Array.isArray(parsed.workoutLogs) ? parsed.workoutLogs : seed.workoutLogs,
+        dailyHabits: Array.isArray(parsed.dailyHabits) ? parsed.dailyHabits : seed.dailyHabits,
+      };
+    }
   } catch {
     // Fallback ke seed
   }
-  const seed = createDemoSeed();
   localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(seed));
   return seed;
 }
@@ -148,13 +192,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [privacyMode, setPrivacyMode] = useState<boolean>(
     () => localStorage.getItem(PRIVACY_KEY) === '1'
   );
+  const [pinnedNotifEnabled, setPinnedNotifEnabled] = useState<boolean>(
+    () => localStorage.getItem(PINNED_BAR_KEY) !== '0'
+  );
 
   const [data, setData] = useState<LocalStoreData>(() => loadLocalData());
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [activeAlarm, setActiveAlarm] = useState<ActiveAlarm | null>(null);
 
-  const mode: 'supabase' | 'local' = isSupabaseEnabled && !forceLocal && session ? 'supabase' : 'local';
-  const needsAuth = isSupabaseEnabled && !forceLocal && !session;
+  const loadedUserIdRef = useRef<string | null>(null);
+  const seededHabitsUserRef = useRef<string | null>(null);
+
+  const userId = session?.user?.id ?? null;
+  const userEmail = session?.user?.email ?? '';
+  const mode: 'supabase' | 'local' = isSupabaseEnabled && !forceLocal && userId ? 'supabase' : 'local';
+  const needsAuth = isSupabaseEnabled && !forceLocal && !userId;
 
   const effectiveProfile: UserProfile | null = useMemo(() => {
     if (mode === 'local') {
@@ -184,13 +236,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   }, []);
 
-  // Load semua data dari Supabase ketika login
+  // Load semua data dari Supabase: hanya tampilkan splash loading SEKALI di awal login,
+  // semua sinkronisasi berikutnya berjalan diam-diam (silent) tanpa me-refresh/unmount layar!
   const fetchSupabaseData = useCallback(async () => {
-    if (!supabase || !session?.user) return;
-    setLoading(true);
+    if (!supabase || !userId) return;
+    const isInitialLoadForUser = loadedUserIdRef.current !== userId;
+    if (isInitialLoadForUser) {
+      setLoading(true);
+    }
     try {
-      const [profRes, wRes, cRes, tRes, rRes, txRes, invRes, ilogRes] = await Promise.all([
-        supabase.from('profiles').select('id, email, full_name, role, is_suspended').eq('id', session.user.id).maybeSingle(),
+      const [profRes, wRes, cRes, tRes, rRes, txRes, invRes, ilogRes, wkRes, hbRes] = await Promise.all([
+        supabase.from('profiles').select('id, email, full_name, role, is_suspended').eq('id', userId).maybeSingle(),
         supabase.from('wallets').select('*').eq('is_archived', false).order('created_at', { ascending: true }),
         supabase.from('categories').select('*').order('name', { ascending: true }),
         supabase.from('tasks').select('*').order('start_at', { ascending: true, nullsFirst: false }),
@@ -198,16 +254,52 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         supabase.from('transactions').select('*').order('transacted_at', { ascending: false }).limit(200),
         supabase.from('investment_pockets').select('*').order('created_at', { ascending: true }),
         supabase.from('investment_logs').select('*').order('executed_at', { ascending: false }).limit(100),
+        supabase.from('workout_logs').select('*').order('logged_at', { ascending: false }).limit(120),
+        supabase.from('daily_habits').select('*').order('created_at', { ascending: true }),
       ]);
 
       if (profRes.data) {
         setProfile({
           id: profRes.data.id,
-          email: profRes.data.email || session.user.email || '',
+          email: profRes.data.email || userEmail,
           full_name: profRes.data.full_name || '',
           role: profRes.data.role === 'admin' ? 'admin' : 'user',
           is_suspended: Boolean(profRes.data.is_suspended),
         });
+      }
+
+      // Auto-seed 3 daily habits maksimal 1 kali per user jika tabel sudah ada tapi masih kosong
+      let habitsRows = hbRes.data ?? [];
+      if (!hbRes.error && habitsRows.length === 0 && seededHabitsUserRef.current !== userId) {
+        seededHabitsUserRef.current = userId;
+        const starterHabits = [
+          {
+            user_id: userId,
+            title: 'Olahraga Ringan / Gerak Badan',
+            target_label: '25 menit',
+            color: '#1E9E5A',
+            reminder_enabled: true,
+            reminder_time: '17:00',
+          },
+          {
+            user_id: userId,
+            title: 'Jalan Kaki / Jogging',
+            target_label: '2 km',
+            color: '#2346D8',
+            reminder_enabled: true,
+            reminder_time: '06:30',
+          },
+          {
+            user_id: userId,
+            title: 'Stretching & Minum Air Cukup',
+            target_label: '8 gelas',
+            color: '#FFC21A',
+            reminder_enabled: false,
+            reminder_time: '20:00',
+          },
+        ];
+        const seeded = await supabase.from('daily_habits').insert(starterHabits).select('*');
+        if (seeded.data) habitsRows = seeded.data;
       }
 
       setData({
@@ -237,13 +329,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           amount: Number(l.amount),
           fee: Number(l.fee || 0),
         })),
+        workoutLogs: (wkRes.data ?? []).map((wk) => ({
+          ...wk,
+          duration_min: Number(wk.duration_min || 0),
+          distance_km: wk.distance_km !== null && wk.distance_km !== undefined ? Number(wk.distance_km) : null,
+          calories: wk.calories !== null && wk.calories !== undefined ? Number(wk.calories) : null,
+        })),
+        dailyHabits: habitsRows.map((h) => ({
+          ...h,
+          completed_dates: Array.isArray(h.completed_dates) ? h.completed_dates : [],
+        })),
       });
+      loadedUserIdRef.current = userId;
     } finally {
-      setLoading(false);
+      if (isInitialLoadForUser) {
+        setLoading(false);
+      }
     }
-  }, [session]);
+  }, [userId, userEmail]);
 
-  // Pantau Auth session Supabase
+  // Pantau Auth session Supabase (hindari ganti referensi object session saat pindah tab / focus window)
   useEffect(() => {
     if (!supabase) {
       setLoading(false);
@@ -252,12 +357,25 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     supabase.auth.getSession().then(({ data: s }) => {
       setSession(s.session);
-      setLoading(false);
+      if (!s.session) setLoading(false);
     });
 
     const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession);
-      if (nextSession) setForceLocal(false);
+      setSession((prev) => {
+        if (
+          prev?.user?.id === nextSession?.user?.id &&
+          prev?.access_token === nextSession?.access_token
+        ) {
+          return prev;
+        }
+        return nextSession;
+      });
+      if (nextSession) {
+        setForceLocal(false);
+      } else {
+        loadedUserIdRef.current = null;
+        setLoading(false);
+      }
     });
 
     return () => {
@@ -265,24 +383,35 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, []);
 
-  // Fetch & Subscribe Supabase Realtime saat login
+  // Fetch & Subscribe Supabase Realtime berbasis userId (stabil, di-debounce 350ms agar tidak berkedip)
   useEffect(() => {
-    if (mode !== 'supabase' || !supabase || !session?.user) return;
+    if (mode !== 'supabase' || !supabase || !userId) return;
     fetchSupabaseData();
 
+    let debounceTimer: number | undefined;
+    const scheduleSilentSync = () => {
+      if (debounceTimer) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        fetchSupabaseData();
+      }, 350);
+    };
+
     const channel = supabase
-      .channel('kalakas-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, fetchSupabaseData)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'reminders' }, fetchSupabaseData)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'wallets' }, fetchSupabaseData)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions' }, fetchSupabaseData)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'investment_pockets' }, fetchSupabaseData)
+      .channel(`kalakas-realtime-${userId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, scheduleSilentSync)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'reminders' }, scheduleSilentSync)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'wallets' }, scheduleSilentSync)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions' }, scheduleSilentSync)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'investment_pockets' }, scheduleSilentSync)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'workout_logs' }, scheduleSilentSync)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'daily_habits' }, scheduleSilentSync)
       .subscribe();
 
     return () => {
+      if (debounceTimer) window.clearTimeout(debounceTimer);
       supabase?.removeChannel(channel);
     };
-  }, [mode, session, fetchSupabaseData]);
+  }, [mode, userId, fetchSupabaseData]);
 
   // Mesin pengecek Pop-up Anti-Lupa di sisi klien (cek tiap 15 detik)
   useEffect(() => {
@@ -999,6 +1128,267 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [mode, fetchSupabaseData]
   );
 
+  // ==========================================================================
+  // WORKOUT & DAILY HABITS + PINNED ANDROID NOTIFICATION BAR (ALA MUCUANS)
+  // ==========================================================================
+  useEffect(() => {
+    initAndroidQuickBarListeners();
+  }, []);
+
+  const buildPinnedBarSummary = useCallback(() => {
+    const now = new Date();
+    const todayExp = data.transactions
+      .filter((tx) => tx.type === 'expense' && isSameDay(new Date(tx.transacted_at), now))
+      .reduce((s, tx) => s + tx.amount + tx.admin_fee, 0);
+    const todayWorkouts = data.workoutLogs.filter((w) =>
+      isSameDay(new Date(w.logged_at), now)
+    );
+    const totalMins = todayWorkouts.reduce((s, w) => s + w.duration_min, 0);
+    const totalKm = todayWorkouts.reduce((s, w) => s + (w.distance_km || 0), 0);
+    const workoutSummary =
+      totalMins > 0
+        ? `Sudah ${totalMins} mnt${totalKm > 0 ? ` (${totalKm.toFixed(1)} km)` : ''}`
+        : 'Belum gerak hari ini';
+    const pendingAgendaCount = data.tasks.filter((t) => t.status === 'todo').length;
+
+    return {
+      todayExpenseFormatted: formatRupiah(todayExp, privacyMode),
+      workoutSummary,
+      pendingAgendaCount,
+    };
+  }, [data.transactions, data.workoutLogs, data.tasks, privacyMode]);
+
+  // Sinkronkan bar notifikasi tempel Android setiap ada perubahan pengeluaran/olahraga/agenda
+  useEffect(() => {
+    const summary = buildPinnedBarSummary();
+    syncPinnedDailyNotificationBar({
+      enabled: pinnedNotifEnabled,
+      ...summary,
+    });
+  }, [pinnedNotifEnabled, buildPinnedBarSummary]);
+
+  // Sinkronkan jadwal pengingat harian masing-masing habit ke sistem alarm Android
+  useEffect(() => {
+    data.dailyHabits.forEach((h) => {
+      scheduleDailyHabitNotification({
+        habitId: h.id,
+        title: h.title,
+        targetLabel: h.target_label,
+        reminderTime: h.reminder_time,
+        enabled: h.reminder_enabled,
+      });
+    });
+  }, [data.dailyHabits]);
+
+  // Cek jam pengingat habit di sisi klien (browser/desktop)
+  useEffect(() => {
+    let lastFiredKey = '';
+    const checkHabitTime = () => {
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const hhmm = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+      const todayKey = toDateKey(now);
+
+      for (const h of data.dailyHabits) {
+        if (!h.reminder_enabled || h.reminder_time !== hhmm) continue;
+        if (h.completed_dates.includes(todayKey)) continue;
+        const fireKey = `${h.id}:${todayKey}:${hhmm}`;
+        if (lastFiredKey === fireKey) continue;
+        lastFiredKey = fireKey;
+        playAlarmSound();
+        showBrowserPopupNotification(
+          `Cika ingetin: ${h.title}`,
+          `Target ${h.target_label} belum dicentang hari ini — yuk gerak sebentar!`
+        );
+      }
+    };
+    const t = window.setInterval(checkHabitTime, 20000);
+    return () => window.clearInterval(t);
+  }, [data.dailyHabits]);
+
+  const togglePinnedNotif = useCallback(() => {
+    setPinnedNotifEnabled((prev) => {
+      const next = !prev;
+      localStorage.setItem(PINNED_BAR_KEY, next ? '1' : '0');
+      return next;
+    });
+  }, []);
+
+  const previewPinnedNotif = useCallback(async () => {
+    const summary = buildPinnedBarSummary();
+    await syncPinnedDailyNotificationBar({
+      enabled: true,
+      ...summary,
+      forcePreviewBrowser: true,
+    });
+  }, [buildPinnedBarSummary]);
+
+  const addWorkoutLog: StoreContextValue['addWorkoutLog'] = useCallback(
+    async (input) => {
+      const atIso = input.logged_at ?? new Date().toISOString();
+      const todayKey = toDateKey(new Date(atIso));
+
+      if (mode === 'supabase' && supabase && session?.user) {
+        await supabase.from('workout_logs').insert({
+          user_id: session.user.id,
+          activity_type: input.activity_type,
+          title: input.title,
+          duration_min: input.duration_min,
+          distance_km: input.distance_km ?? null,
+          calories: input.calories ?? null,
+          notes: input.notes || '',
+          logged_at: atIso,
+        });
+
+        // Otomatis centang habit olahraga hari ini jika belum
+        const sportHabit = data.dailyHabits.find((h) =>
+          /olahraga|jalan|lari|gym|gerak/i.test(h.title)
+        );
+        if (sportHabit && !sportHabit.completed_dates.includes(todayKey)) {
+          await supabase
+            .from('daily_habits')
+            .update({ completed_dates: [...sportHabit.completed_dates, todayKey] })
+            .eq('id', sportHabit.id);
+        }
+        await fetchSupabaseData();
+        return;
+      }
+
+      const newLog: WorkoutLog = {
+        id: genId(),
+        activity_type: input.activity_type,
+        title: input.title,
+        duration_min: input.duration_min,
+        distance_km: input.distance_km ?? null,
+        calories: input.calories ?? null,
+        notes: input.notes || '',
+        logged_at: atIso,
+      };
+
+      setData((prev) => ({
+        ...prev,
+        workoutLogs: [newLog, ...prev.workoutLogs],
+        dailyHabits: prev.dailyHabits.map((h) => {
+          if (
+            /olahraga|jalan|lari|gym|gerak/i.test(h.title) &&
+            !h.completed_dates.includes(todayKey)
+          ) {
+            return { ...h, completed_dates: [...h.completed_dates, todayKey] };
+          }
+          return h;
+        }),
+      }));
+    },
+    [mode, session, data.dailyHabits, fetchSupabaseData]
+  );
+
+  const deleteWorkoutLog = useCallback(
+    async (workoutId: string) => {
+      if (mode === 'supabase' && supabase) {
+        await supabase.from('workout_logs').delete().eq('id', workoutId);
+        await fetchSupabaseData();
+        return;
+      }
+      setData((prev) => ({
+        ...prev,
+        workoutLogs: prev.workoutLogs.filter((w) => w.id !== workoutId),
+      }));
+    },
+    [mode, fetchSupabaseData]
+  );
+
+  const addDailyHabit: StoreContextValue['addDailyHabit'] = useCallback(
+    async (input) => {
+      if (mode === 'supabase' && supabase && session?.user) {
+        await supabase.from('daily_habits').insert({
+          user_id: session.user.id,
+          title: input.title,
+          target_label: input.target_label,
+          color: input.color,
+          reminder_enabled: input.reminder_enabled,
+          reminder_time: input.reminder_time,
+        });
+        await fetchSupabaseData();
+        return;
+      }
+
+      const newHabit: DailyHabit = {
+        id: genId(),
+        title: input.title,
+        target_label: input.target_label,
+        color: input.color,
+        reminder_enabled: input.reminder_enabled,
+        reminder_time: input.reminder_time,
+        completed_dates: [],
+      };
+      setData((prev) => ({ ...prev, dailyHabits: [...prev.dailyHabits, newHabit] }));
+    },
+    [mode, session, fetchSupabaseData]
+  );
+
+  const toggleHabitDate = useCallback(
+    async (habitId: string, dateKey: string = toDateKey()) => {
+      const target = data.dailyHabits.find((h) => h.id === habitId);
+      if (!target) return;
+      const exists = target.completed_dates.includes(dateKey);
+      const updated = exists
+        ? target.completed_dates.filter((d) => d !== dateKey)
+        : [...target.completed_dates, dateKey];
+
+      if (mode === 'supabase' && supabase) {
+        await supabase
+          .from('daily_habits')
+          .update({ completed_dates: updated })
+          .eq('id', habitId);
+        await fetchSupabaseData();
+        return;
+      }
+
+      setData((prev) => ({
+        ...prev,
+        dailyHabits: prev.dailyHabits.map((h) =>
+          h.id === habitId ? { ...h, completed_dates: updated } : h
+        ),
+      }));
+    },
+    [data.dailyHabits, mode, fetchSupabaseData]
+  );
+
+  const updateHabitReminder = useCallback(
+    async (habitId: string, enabled: boolean, time: string) => {
+      if (mode === 'supabase' && supabase) {
+        await supabase
+          .from('daily_habits')
+          .update({ reminder_enabled: enabled, reminder_time: time })
+          .eq('id', habitId);
+        await fetchSupabaseData();
+        return;
+      }
+      setData((prev) => ({
+        ...prev,
+        dailyHabits: prev.dailyHabits.map((h) =>
+          h.id === habitId ? { ...h, reminder_enabled: enabled, reminder_time: time } : h
+        ),
+      }));
+    },
+    [mode, fetchSupabaseData]
+  );
+
+  const deleteDailyHabit = useCallback(
+    async (habitId: string) => {
+      if (mode === 'supabase' && supabase) {
+        await supabase.from('daily_habits').delete().eq('id', habitId);
+        await fetchSupabaseData();
+        return;
+      }
+      setData((prev) => ({
+        ...prev,
+        dailyHabits: prev.dailyHabits.filter((h) => h.id !== habitId),
+      }));
+    },
+    [mode, fetchSupabaseData]
+  );
+
   // Export & Reset
   const exportAllJson = useCallback(() => {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -1059,6 +1449,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       transactions: data.transactions,
       investmentPockets: data.investmentPockets,
       investmentLogs: data.investmentLogs,
+      workoutLogs: data.workoutLogs,
+      dailyHabits: data.dailyHabits,
+      pinnedNotifEnabled,
+      togglePinnedNotif,
+      previewPinnedNotif,
       activeAlarm,
       triggerTestAlarm,
       acknowledgeAlarm,
@@ -1080,6 +1475,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       addInvestmentPocket,
       recordInvestmentAction,
       deleteInvestmentPocket,
+      addWorkoutLog,
+      deleteWorkoutLog,
+      addDailyHabit,
+      toggleHabitDate,
+      updateHabitReminder,
+      deleteDailyHabit,
       exportAllJson,
       exportTransactionsCsv,
       resetDemoData,
@@ -1092,6 +1493,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       loading,
       privacyMode,
       togglePrivacyMode,
+      pinnedNotifEnabled,
+      togglePinnedNotif,
+      previewPinnedNotif,
       data,
       activeAlarm,
       triggerTestAlarm,
@@ -1114,6 +1518,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       addInvestmentPocket,
       recordInvestmentAction,
       deleteInvestmentPocket,
+      addWorkoutLog,
+      deleteWorkoutLog,
+      addDailyHabit,
+      toggleHabitDate,
+      updateHabitReminder,
+      deleteDailyHabit,
       exportAllJson,
       exportTransactionsCsv,
       resetDemoData,

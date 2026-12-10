@@ -1,11 +1,13 @@
 import type {
   Category,
+  DailyHabit,
   InvestmentLog,
   InvestmentPocket,
   Reminder,
   Task,
   Transaction,
   Wallet,
+  WorkoutLog,
 } from '../types/models';
 
 export interface LocalStoreData {
@@ -16,6 +18,8 @@ export interface LocalStoreData {
   transactions: Transaction[];
   investmentPockets: InvestmentPocket[];
   investmentLogs: InvestmentLog[];
+  workoutLogs: WorkoutLog[];
+  dailyHabits: DailyHabit[];
 }
 
 export function createDemoSeed(): LocalStoreData {
@@ -307,6 +311,66 @@ export function createDemoSeed(): LocalStoreData {
     },
   ];
 
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const dateKeyOffset = (daysAgo: number) => {
+    const d = new Date(now);
+    d.setDate(d.getDate() - daysAgo);
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+
+  const workoutLogs: WorkoutLog[] = [
+    {
+      id: 'wk-1',
+      activity_type: 'jalan',
+      title: 'Jalan sore keliling komplek',
+      duration_min: 30,
+      distance_km: 2.4,
+      calories: 145,
+      notes: 'Cuaca adem habis hujan',
+      logged_at: minusDays(1),
+    },
+    {
+      id: 'wk-2',
+      activity_type: 'gym',
+      title: 'Latihan beban upper body & dumbbell',
+      duration_min: 45,
+      distance_km: null,
+      calories: 260,
+      notes: '3 set push-up + shoulder press',
+      logged_at: minusDays(2),
+    },
+  ];
+
+  const dailyHabits: DailyHabit[] = [
+    {
+      id: 'hb-1',
+      title: 'Olahraga Ringan / Gerak Badan',
+      target_label: '25 menit',
+      color: '#1E9E5A',
+      reminder_enabled: true,
+      reminder_time: '17:00',
+      completed_dates: [dateKeyOffset(1), dateKeyOffset(2), dateKeyOffset(3)],
+    },
+    {
+      id: 'hb-2',
+      title: 'Jalan Kaki / Jogging Pagi',
+      target_label: '2 km',
+      color: '#2346D8',
+      reminder_enabled: true,
+      reminder_time: '06:30',
+      completed_dates: [dateKeyOffset(1), dateKeyOffset(3)],
+    },
+    {
+      id: 'hb-3',
+      title: 'Stretching & Minum Air Cukup',
+      target_label: '8 gelas',
+      color: '#FFC21A',
+      reminder_enabled: false,
+      reminder_time: '20:00',
+      completed_dates: [dateKeyOffset(0), dateKeyOffset(1), dateKeyOffset(2)],
+    },
+  ];
+
   return {
     wallets,
     categories,
@@ -315,5 +379,7 @@ export function createDemoSeed(): LocalStoreData {
     transactions,
     investmentPockets,
     investmentLogs,
+    workoutLogs,
+    dailyHabits,
   };
 }

@@ -14,23 +14,39 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
+import { formatRupiah, isSameDay } from '../lib/format';
 import { isNativeAndroid, registerWebPush } from '../lib/notifications';
 import { API_URL, APK_DOWNLOAD_URL, isSupabaseEnabled } from '../lib/supabase';
-import { Btn, Chip, PageBanner } from './ui';
+import { Btn, Chip, Mascot, PageBanner } from './ui';
 
 export const SettingsView: React.FC = () => {
   const {
     mode,
     user,
     session,
+    transactions,
+    workoutLogs,
+    tasks,
     privacyMode,
     togglePrivacyMode,
+    pinnedNotifEnabled,
+    togglePinnedNotif,
+    previewPinnedNotif,
     signOut,
     triggerTestAlarm,
     exportAllJson,
     exportTransactionsCsv,
     resetDemoData,
   } = useStore();
+
+  const now = new Date();
+  const todayExp = transactions
+    .filter((tx) => tx.type === 'expense' && isSameDay(new Date(tx.transacted_at), now))
+    .reduce((s, tx) => s + tx.amount + tx.admin_fee, 0);
+  const todayMin = workoutLogs
+    .filter((w) => isSameDay(new Date(w.logged_at), now))
+    .reduce((s, w) => s + w.duration_min, 0);
+  const pendingTasks = tasks.filter((t) => t.status === 'todo').length;
 
   const [notifStatus, setNotifStatus] = useState<string | null>(null);
   const [tgCommand, setTgCommand] = useState<string | null>(null);
@@ -198,6 +214,58 @@ export const SettingsView: React.FC = () => {
               {notifStatus}
             </p>
           )}
+
+          {/* Bar Notifikasi Tempel Android (Ala Mucuans!) */}
+          <div className="mt-4 border-t-2 border-dashed border-ink/20 pt-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-extrabold text-ink">
+                  Bar Notifikasi Harian Tempel (Android)
+                </p>
+                <p className="text-xs font-semibold text-abu">
+                  Nongol terus di laci atas HP lengkap dengan tombol aksi cepat.
+                </p>
+              </div>
+              <Btn
+                size="sm"
+                variant={pinnedNotifEnabled ? 'green' : 'paper'}
+                onClick={togglePinnedNotif}
+              >
+                {pinnedNotifEnabled ? 'Aktif' : 'Mati'}
+              </Btn>
+            </div>
+
+            {/* Pratinjau Visual Kartu Notifikasi Android */}
+            <div className="mt-3 rounded-2xl border-2 border-ink bg-ink p-3.5 text-white">
+              <div className="flex items-center gap-3">
+                <Mascot pose="head" className="h-11 w-11 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-bold text-white/65">KalaKas • Sekarang</p>
+                  <p className="truncate text-sm font-extrabold text-kuning">
+                    Pengeluaran hari ini: {formatRupiah(todayExp, privacyMode)}
+                  </p>
+                  <p className="truncate text-xs text-white/85">
+                    Olahraga: {todayMin > 0 ? `Sudah ${todayMin} mnt` : 'Belum gerak'} • Agenda aktif:{' '}
+                    {pendingTasks}
+                  </p>
+                </div>
+              </div>
+              <div className="mt-2.5 grid grid-cols-3 divide-x divide-white/20 border-t border-white/15 pt-2 text-center text-xs font-extrabold text-kuning">
+                <span>+ Catat Kas</span>
+                <span>Olahraga</span>
+                <span>+ Agenda</span>
+              </div>
+            </div>
+
+            <Btn
+              size="sm"
+              variant="paper"
+              onClick={previewPinnedNotif}
+              className="mt-2.5 w-full"
+            >
+              Tes Munculkan Notifikasi Bar Sekarang
+            </Btn>
+          </div>
         </section>
 
         {/* 3. Pos Bot Telegram */}
