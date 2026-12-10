@@ -28,13 +28,31 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK (API 34 & Build-Tools 34.0.0)
-        uses: android-actions/setup-android@v3
-
-      - name: Accept SDK Licenses & Install Platform 34
+      - name: Setup Android SDK 34 & Build-Tools (Pure Bash, bebas error Node 24)
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          if [ -d "/usr/local/lib/android/sdk" ]; then
+            SDK_DIR="/usr/local/lib/android/sdk"
+            sudo chown -R "$USER:$USER" "$SDK_DIR" || true
+          else
+            SDK_DIR="$HOME/android-sdk"
+            mkdir -p "$SDK_DIR"
+          fi
+
+          SDKMANAGER=$(find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
+          if [ -z "$SDKMANAGER" ]; then
+            mkdir -p "$SDK_DIR/cmdline-tools"
+            curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdline-tools.zip
+            unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-extract
+            rm -rf "$SDK_DIR/cmdline-tools/latest"
+            mv /tmp/cmdline-extract/cmdline-tools "$SDK_DIR/cmdline-tools/latest"
+            SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          chmod +x "$SDKMANAGER"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Install dependencies
         run: npm ci
@@ -53,6 +71,7 @@ jobs:
           rm -rf android
           npx cap add android
           npx cap sync android
+          echo "sdk.dir=$ANDROID_HOME" > android/local.properties
 
       - name: Pasang Ikon Aplikasi & Notifikasi Maskot Cika
         working-directory: web
@@ -65,7 +84,6 @@ jobs:
           src = Image.open("public/mascot/cika-head.png").convert("RGBA")
           res = Path("android/app/src/main/res")
 
-          # Ikon launcher klasik & adaptive foreground (dengan padding aman 16% agar tidak terpotong)
           sizes = {
               "mipmap-mdpi": (48, 108),
               "mipmap-hdpi": (72, 162),
@@ -87,7 +105,6 @@ jobs:
               fg.paste(fg_head, (offset, offset), fg_head)
               fg.save(d / "ic_launcher_foreground.png")
 
-          # Warna latar adaptive icon kuning koin KalaKas (#FFC21A)
           bg_xml = res / "values" / "ic_launcher_background.xml"
           if bg_xml.exists():
               bg_xml.write_text(
@@ -95,7 +112,6 @@ jobs:
                   encoding="utf-8",
               )
 
-          # Ikon kecil status bar notifikasi (siluet putih di atas latar transparan)
           drawable = res / "drawable"
           drawable.mkdir(parents=True, exist_ok=True)
           stat = src.resize((72, 72), Image.LANCZOS)
