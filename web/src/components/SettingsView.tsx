@@ -249,10 +249,10 @@ export const SettingsView: React.FC = () => {
             <div className="flex items-center justify-between gap-2">
               <div>
                 <p className="text-sm font-extrabold text-ink">
-                  Bar Notifikasi Harian Tempel (Android)
+                  Bar harian Android
                 </p>
                 <p className="text-xs font-semibold text-abu">
-                  Tampilkan ringkasan di laci notifikasi.
+                  Muncul saat KalaKas dibuka.
                 </p>
               </div>
               <Btn

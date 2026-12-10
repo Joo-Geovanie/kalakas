@@ -1083,6 +1083,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (hasNativeNotifications) void prepareChannels().then(initAndroidQuickBarListeners).catch(() => notify('Gagal menyiapkan kanal notifikasi.'));
   }, []);
 
+  const [permissionRevision, refreshPermissions] = useState(0);
+  useEffect(() => {
+    const refresh = () => refreshPermissions(n => n + 1);
+    const resume = () => { if (!document.hidden) refresh(); };
+    if (isNativeAndroid) document.addEventListener('visibilitychange', resume);
+    window.addEventListener('kalakas:permissions', refresh);
+    return () => {
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('kalakas:permissions', refresh);
+    };
+  }, []);
   const { todayExpenseFormatted, workoutSummary, pendingAgendaCount } = useMemo(() => {
     const now = new Date();
     const todayExp = data.transactions
@@ -1104,22 +1115,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       workoutSummary,
       pendingAgendaCount,
     };
-  }, [data.transactions, data.workoutLogs, data.tasks, privacyMode]);
+  }, [data.transactions, data.workoutLogs, data.tasks, privacyMode, permissionRevision]);
 
-  const [permissionRevision, refreshPermissions] = useState(0);
-  useEffect(() => {
-    const refresh = () => refreshPermissions(n => n + 1);
-    window.addEventListener('kalakas:permissions', refresh);
-    return () => window.removeEventListener('kalakas:permissions', refresh);
-  }, []);
   // Sinkronkan bar notifikasi tempel Android setiap ada perubahan pengeluaran/olahraga/agenda
   useEffect(() => {
     if (!isNativeAndroid || loading) return;
-    syncPinnedDailyNotificationBar({
+    void syncPinnedDailyNotificationBar({
       enabled: pinnedNotifEnabled && !needsAuth,
       todayExpenseFormatted, workoutSummary, pendingAgendaCount,
-    });
-  }, [pinnedNotifEnabled, todayExpenseFormatted, workoutSummary, pendingAgendaCount, permissionRevision, needsAuth, loading]);
+    }).catch(() => notify('Gagal menampilkan bar harian.'));
+  }, [pinnedNotifEnabled, todayExpenseFormatted, workoutSummary, pendingAgendaCount, permissionRevision, needsAuth, loading, notify]);
 
   useEffect(() => {
     if (!isNativeAndroid || loading) return;

@@ -1,11 +1,11 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor, ExceptionCode, registerPlugin } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { API_URL, VAPID_PUBLIC_KEY } from './supabase';
 
 export const isNativeAndroid = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
 
 export const hasNativeNotifications = isNativeAndroid && Capacitor.isPluginAvailable('LocalNotifications');
-const settings = registerPlugin<{ open(): Promise<void> }>('NotificationSettings');
+const settings = registerPlugin<{ open(): Promise<void>; prepareBarChannel(): Promise<{ id: string }> }>('NotificationSettings');
 export const openNotificationSettings = () => settings.open();
 export const openExactAlarmSettings = () => LocalNotifications.changeExactNotificationSetting();
 export async function androidStatus() {
@@ -23,11 +23,12 @@ export async function androidStatus() {
 let channels: Promise<void> | undefined;
 export function prepareChannels() {
   if (!hasNativeNotifications) return Promise.resolve();
-  return channels ??= Promise.all([
-    LocalNotifications.createChannel({ id: 'kalakas_alarm', name: 'Alarm Pengingat',
-      importance: 5, visibility: 1, sound: 'kalakas_alarm.wav', vibration: true, lights: true }),
-    LocalNotifications.createChannel({ id: 'kalakas_bar', name: 'Bar Harian', importance: 2, vibration: false }),
-  ]).then(() => {}).catch(error => { channels = undefined; throw error; });
+  return channels ??= LocalNotifications.createChannel({ id: 'kalakas_alarm', name: 'Alarm Pengingat',
+      importance: 5, visibility: 1, sound: 'kalakas_alarm.wav', vibration: true, lights: true }).catch(error => {
+    if (error.code === ExceptionCode.Unavailable) return; // Android < 8 has no channels.
+    channels = undefined;
+    throw error;
+  });
 }
 
 let audio: AudioContext | undefined;
@@ -41,7 +42,7 @@ window.addEventListener('click', unlockAudio, { once: true });
 window.addEventListener('keydown', unlockAudio, { once: true });
 
 const PINNED_BAR_NOTIF_ID = 900001;
-let quickBarActionsRegistered = false;
+let quickBarInit: Promise<void> | undefined;
 
 /**
  * Nada alarm halus via Web Audio API saat pop-up Anti-Lupa berbunyi di browser/desktop
@@ -88,9 +89,8 @@ export async function requestNotificationPermission(): Promise<'granted' | 'deni
  * Tombol: "+ Catat Kas" | "Olahraga" | "+ Agenda"
  */
 export async function initAndroidQuickBarListeners(): Promise<void> {
-  if (!hasNativeNotifications || quickBarActionsRegistered) return;
-  quickBarActionsRegistered = true;
-  try {
+  if (!hasNativeNotifications) return;
+  return quickBarInit ??= (async () => {
     await LocalNotifications.registerActionTypes({
       types: [
         {
@@ -114,17 +114,31 @@ export async function initAndroidQuickBarListeners(): Promise<void> {
 
       window.dispatchEvent(new CustomEvent('kalakas:quick-action', { detail: targetTab }));
     });
-
-  } catch {
-    quickBarActionsRegistered = false;
-  }
+  })().catch(error => {
+    quickBarInit = undefined;
+    throw error;
+  });
 }
 
 /**
  * Tampilkan / perbarui Bar Notifikasi Harian Tempel di laci notifikasi Android
  * (Menampilkan pengeluaran hari ini + status olahraga + sisa agenda + 3 tombol cepat!)
  */
-export async function syncPinnedDailyNotificationBar(opts: {
+let barQueue = Promise.resolve();
+
+async function getBarChannel() {
+  try {
+    return (await settings.prepareBarChannel()).id;
+  } catch (error) {
+    if ((error as { code?: string }).code !== ExceptionCode.Unimplemented) throw error;
+    // Previously installed APKs still use the original channel.
+    await LocalNotifications.createChannel({ id: 'kalakas_bar', name: 'Bar Harian', importance: 2, vibration: false })
+      .catch(e => { if (e.code !== ExceptionCode.Unavailable) throw e; });
+    return 'kalakas_bar';
+  }
+}
+
+export function syncPinnedDailyNotificationBar(opts: {
   enabled: boolean;
   todayExpenseFormatted: string;
   workoutSummary: string;
@@ -133,41 +147,43 @@ export async function syncPinnedDailyNotificationBar(opts: {
   const title = `Pengeluaran hari ini: ${opts.todayExpenseFormatted}`;
   const body = `Olahraga: ${opts.workoutSummary} • Agenda aktif: ${opts.pendingAgendaCount}`;
 
-  if (isNativeAndroid) {
-    try {
-      if (!hasNativeNotifications) return;
-      await prepareChannels();
-      if (!opts.enabled) {
-        await LocalNotifications.removeDeliveredNotifications({ notifications: [{ id: PINNED_BAR_NOTIF_ID, title, body }] });
-        return;
-      }
-      const perm = await LocalNotifications.checkPermissions();
-      if (perm.display !== 'granted') return;
-
-      await initAndroidQuickBarListeners();
-      await LocalNotifications.schedule({
-        notifications: [
-          {
-            id: PINNED_BAR_NOTIF_ID,
-            title,
-            body,
-            channelId: 'kalakas_bar',
-            ongoing: true,
-            autoCancel: false,
-            actionTypeId: 'KALAKAS_QUICK_BAR',
-            smallIcon: 'ic_stat_cika',
-            largeIcon: 'ic_launcher',
-            iconColor: '#E0301E',
-            extra: { tab: 'today' },
-          },
-        ],
-      });
-    } catch {
-      // Abaikan kegagalan jadwal ringan
+  if (!hasNativeNotifications) return Promise.resolve();
+  barQueue = barQueue.catch(() => {}).then(async () => {
+    if (!opts.enabled) {
+      await LocalNotifications.removeDeliveredNotifications({ notifications: [{ id: PINNED_BAR_NOTIF_ID, title, body }] });
+      return;
     }
-    return;
-  }
+    const perm = await LocalNotifications.checkPermissions();
+    if (perm.display !== 'granted') {
+      const promptKey = 'kalakas_bar_permission_asked';
+      if (perm.display !== 'prompt' || localStorage.getItem(promptKey)) return;
+      localStorage.setItem(promptKey, '1');
+      const result = await LocalNotifications.requestPermissions();
+      if (result.display !== 'granted') return;
+      window.dispatchEvent(new Event('kalakas:permissions'));
+    }
+    const channelId = await getBarChannel();
 
+    await initAndroidQuickBarListeners();
+    await LocalNotifications.schedule({
+      notifications: [
+        {
+          id: PINNED_BAR_NOTIF_ID,
+          title,
+          body,
+          channelId,
+          ongoing: true,
+          autoCancel: false,
+          actionTypeId: 'KALAKAS_QUICK_BAR',
+          smallIcon: 'ic_stat_cika',
+          largeIcon: 'ic_launcher',
+          iconColor: '#E0301E',
+          extra: { tab: 'today' },
+        },
+      ],
+    });
+  });
+  return barQueue;
 }
 
 type AlarmPlan = { key: string; title: string; body: string; at?: string; time?: string };
