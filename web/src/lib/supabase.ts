@@ -22,4 +22,5 @@ export const supabase: SupabaseClient | null = isSupabaseEnabled
 export const API_URL = (import.meta.env.VITE_API_URL as string | undefined) || '';
 export const VAPID_PUBLIC_KEY = (import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined) || '';
 export const APK_DOWNLOAD_URL =
-  (import.meta.env.VITE_APK_DOWNLOAD_URL as string | undefined) || '/downloads/kalakas-latest.apk';
+  (import.meta.env.VITE_APK_DOWNLOAD_URL as string | undefined) ||
+  'https://github.com/Joo-Geovanie/kalakas/releases/latest/download/KalaKas.apk';

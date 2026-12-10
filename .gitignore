@@ -6,5 +6,6 @@ web/.env
 web/.env.local
 server/.env
 android/app/build/
+web/android/
 *.log
 .DS_Store
