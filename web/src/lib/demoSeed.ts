@@ -178,26 +178,7 @@ export function createDemoSeed(): LocalStoreData {
     },
   ];
 
-  const reminders: Reminder[] = [
-    {
-      id: 'r-1',
-      task_id: 't-1',
-      trigger_at: tasks[0].start_at!,
-      is_persistent: true,
-      snooze_interval_min: 10,
-      nag_count: 0,
-      status: 'pending',
-    },
-    {
-      id: 'r-2',
-      task_id: 't-2',
-      trigger_at: tasks[1].start_at!,
-      is_persistent: true,
-      snooze_interval_min: 10,
-      nag_count: 0,
-      status: 'pending',
-    },
-  ];
+  const reminders: Reminder[] = [];
 
   const transactions: Transaction[] = [
     {
@@ -347,7 +328,7 @@ export function createDemoSeed(): LocalStoreData {
       title: 'Olahraga Ringan / Gerak Badan',
       target_label: '25 menit',
       color: '#1E9E5A',
-      reminder_enabled: true,
+      reminder_enabled: false,
       reminder_time: '17:00',
       completed_dates: [dateKeyOffset(1), dateKeyOffset(2), dateKeyOffset(3)],
     },
@@ -356,7 +337,7 @@ export function createDemoSeed(): LocalStoreData {
       title: 'Jalan Kaki / Jogging Pagi',
       target_label: '2 km',
       color: '#2346D8',
-      reminder_enabled: true,
+      reminder_enabled: false,
       reminder_time: '06:30',
       completed_dates: [dateKeyOffset(1), dateKeyOffset(3)],
     },

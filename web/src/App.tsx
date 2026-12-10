@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Ban,
-  BellRing,
   CalendarDays,
   Dumbbell,
   Eye,
@@ -51,7 +50,6 @@ export const App: React.FC = () => {
     loading,
     privacyMode,
     togglePrivacyMode,
-    triggerTestAlarm,
     signOut,
   } = useStore();
 
@@ -116,7 +114,7 @@ export const App: React.FC = () => {
           </div>
           <h1 className="mt-4 font-display text-3xl font-900">Akun sedang dibekukan</h1>
           <p className="mt-2 text-sm font-medium text-abu">
-            Akses akunmu saat ini dinonaktifkan oleh Admin KalaKas. Hubungi admin untuk mengaktifkan kembali.
+            Hubungi admin untuk mengaktifkan kembali akunmu.
           </p>
           <Btn variant="ink" onClick={signOut} className="mt-5 w-full">
             Keluar dari akun
@@ -206,14 +204,6 @@ export const App: React.FC = () => {
             >
               {privacyMode ? 'Tertutup' : 'Saldo'}
             </Btn>
-            <Btn
-              size="sm"
-              variant="red"
-              onClick={() => triggerTestAlarm()}
-              icon={<BellRing className="h-3.5 w-3.5" />}
-            >
-              Tes Alarm
-            </Btn>
           </div>
         </div>
       </aside>
@@ -231,15 +221,6 @@ export const App: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-1.5">
-          <Btn
-            size="sm"
-            variant="red"
-            onClick={() => triggerTestAlarm()}
-            icon={<BellRing className="h-3.5 w-3.5" />}
-            aria-label="Tes pop-up alarm"
-          >
-            Alarm
-          </Btn>
           <Btn
             size="sm"
             variant={privacyMode ? 'ink' : 'paper'}

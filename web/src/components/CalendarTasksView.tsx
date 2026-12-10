@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  BellRing,
   CheckSquare,
   ChevronLeft,
   ChevronRight,
@@ -28,7 +27,6 @@ export const CalendarTasksView: React.FC = () => {
     addChecklistItem,
     deleteTask,
     payLinkedTask,
-    triggerTestAlarm,
   } = useStore();
 
   const [currentMonth, setCurrentMonth] = useState(() => {
@@ -93,7 +91,7 @@ export const CalendarTasksView: React.FC = () => {
     e.preventDefault();
     if (!title.trim()) return;
 
-    await addTask({
+    void addTask({
       title: title.trim(),
       notes: notes.trim(),
       task_type: taskType,
@@ -123,7 +121,7 @@ export const CalendarTasksView: React.FC = () => {
         tone="blue"
         pose="write"
         title="Kalender Sobek & Tugas"
-        desc="Tempel semua agenda, jatuh tempo tagihan, dan jadwal rutin nabung supaya Cika bisa membangunkanmu tepat waktu."
+        desc="Atur agenda, tagihan, dan pengingat."
         actions={
           <>
             <Btn
@@ -131,14 +129,7 @@ export const CalendarTasksView: React.FC = () => {
               onClick={() => setShowAddModal(true)}
               icon={<Plus className="h-4 w-4" />}
             >
-              Tambah agenda / tagihan
-            </Btn>
-            <Btn
-              variant="paper"
-              onClick={() => triggerTestAlarm()}
-              icon={<BellRing className="h-4 w-4 text-merah" />}
-            >
-              Tes bunyi alarm
+              Tambah agenda
             </Btn>
           </>
         }
@@ -303,7 +294,7 @@ export const CalendarTasksView: React.FC = () => {
             <EmptyState
               pose="chill"
               title="Santai, kosong di saringan ini"
-              desc="Belum ada jadwal atau tugas yang cocok dengan saringan yang kamu pilih."
+              desc="Coba ubah filter agenda."
               action={
                 <Btn variant="blue" onClick={() => setShowAddModal(true)}>
                   Buat agenda baru
@@ -394,15 +385,6 @@ export const CalendarTasksView: React.FC = () => {
                               Bayar
                             </Btn>
                           ) : null}
-                          {!isDone && (
-                            <button
-                              onClick={() => triggerTestAlarm(task)}
-                              className="rounded-lg border-2 border-ink bg-kuning p-1.5 text-ink hover:bg-merah hover:text-white"
-                              title="Tes pop-up pengingat"
-                            >
-                              <BellRing className="h-4 w-4" />
-                            </button>
-                          )}
                           <button
                             onClick={() => deleteTask(task.id)}
                             className="rounded-lg border-2 border-ink bg-white p-1.5 text-ink hover:bg-merah hover:text-white"
@@ -452,7 +434,7 @@ export const CalendarTasksView: React.FC = () => {
                                     [task.id]: e.target.value,
                                   }))
                                 }
-                                placeholder="+ Ketik rincian langkah lalu tekan Enter..."
+                                placeholder="Tambah langkah"
                                 className="!border-0 !bg-transparent px-0 py-1 text-xs !shadow-none"
                               />
                             </form>
@@ -484,7 +466,7 @@ export const CalendarTasksView: React.FC = () => {
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="Contoh: Bayar listrik rumah / Rapat proyek"
+                placeholder="Bayar listrik"
                 className={inputCls}
               />
             </Field>
@@ -556,7 +538,7 @@ export const CalendarTasksView: React.FC = () => {
                 <div>
                   <p className="text-sm font-extrabold text-ink">Mode Pop-up Anti-Lupa</p>
                   <p className="text-xs font-semibold text-ink/75">
-                    Cika akan membunyikan ulang alarm sampai kamu klik Selesai atau Tunda.
+                    Alarm berulang hingga selesai atau ditunda.
                   </p>
                 </div>
                 <input
@@ -616,7 +598,7 @@ export const CalendarTasksView: React.FC = () => {
                 rows={2}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Link meeting, nomor pelanggan, atau rincian singkat..."
+                placeholder="Catatan agenda"
                 className={inputCls}
               />
             </Field>

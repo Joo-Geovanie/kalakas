@@ -137,7 +137,7 @@ export const WorkoutHabitView: React.FC = () => {
     const kmVal = distanceKm ? Number(distanceKm) : null;
     const calVal = calories ? Number(calories) : null;
 
-    await addWorkoutLog({
+    void addWorkoutLog({
       activity_type: actType,
       title: wkTitle.trim() || ACTIVITY_META[actType].label,
       duration_min: mins,
@@ -155,7 +155,7 @@ export const WorkoutHabitView: React.FC = () => {
   const handleSaveHabit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!hbTitle.trim()) return;
-    await addDailyHabit({
+    void addDailyHabit({
       title: hbTitle.trim(),
       target_label: hbTarget.trim() || 'Selesai',
       color: hbColor,
@@ -172,7 +172,7 @@ export const WorkoutHabitView: React.FC = () => {
       'Cika tanya: Udah olahraga belum hari ini?',
       stats.movedToday
         ? `Mantap! Hari ini kamu udah gerak ${stats.todayMin} menit. Pertahankan streak ${stats.streak} hari!`
-        : 'Yuk jalan kaki atau stretching ringan 15-20 menit biar badan nggak kaku!'
+        : 'Belum ada latihan hari ini.'
     );
   };
 
@@ -184,7 +184,7 @@ export const WorkoutHabitView: React.FC = () => {
         tone="green"
         pose="sport"
         title="Gerak & Daily Habit"
-        desc="Pantau udah olahraga belum hari ini — mulai dari jalan kaki berapa km, nge-gym berapa menit, sampai pengingat kebiasaan harian biar badan tetap bugar."
+        desc="Catat olahraga dan kebiasaan harian."
         actions={
           <>
             <Btn
@@ -322,7 +322,7 @@ export const WorkoutHabitView: React.FC = () => {
             <EmptyState
               pose="sport"
               title="Belum ada habit harian"
-              desc="Pasang kebiasaan sehat harian lengkap dengan jam pengingat notifikasi."
+              desc="Tambahkan kebiasaan beserta pengingatnya."
             />
           ) : (
             dailyHabits.map((h) => {
@@ -426,7 +426,7 @@ export const WorkoutHabitView: React.FC = () => {
               <EmptyState
                 pose="sport"
                 title="Belum ada catatan olahraga"
-                desc="Mulai dari jalan kaki 15 menit saja sudah bagus banget!"
+                desc="Catat sesi olahraga pertama."
               />
             ) : (
               <div className="kk-ledger divide-y divide-dashed divide-ink/20">
@@ -585,7 +585,7 @@ export const WorkoutHabitView: React.FC = () => {
                 required
                 value={hbTitle}
                 onChange={(e) => setHbTitle(e.target.value)}
-                placeholder="Contoh: Jalan kaki sore / Push-up / Minum vitamin"
+                placeholder="Jalan kaki sore"
                 className={inputCls}
               />
             </Field>

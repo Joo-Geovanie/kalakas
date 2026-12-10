@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bell,
   BellRing,
@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { formatRupiah, isSameDay } from '../lib/format';
-import { isNativeAndroid, registerWebPush } from '../lib/notifications';
+import { androidStatus, isNativeAndroid, openExactAlarmSettings, openNotificationSettings, registerWebPush } from '../lib/notifications';
 import { API_URL, APK_DOWNLOAD_URL, isSupabaseEnabled } from '../lib/supabase';
 import { Btn, Chip, Mascot, PageBanner } from './ui';
 
@@ -31,7 +31,6 @@ export const SettingsView: React.FC = () => {
     togglePrivacyMode,
     pinnedNotifEnabled,
     togglePinnedNotif,
-    previewPinnedNotif,
     signOut,
     triggerTestAlarm,
     exportAllJson,
@@ -54,15 +53,43 @@ export const SettingsView: React.FC = () => {
   const [tgError, setTgError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
+  const [permissions, setPermissions] = useState<Awaited<ReturnType<typeof androidStatus>>>();
+  useEffect(() => {
+    if (!isNativeAndroid) return;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const status = await androidStatus();
+        if (active) { setPermissions(status); setNotifStatus(null); }
+        window.dispatchEvent(new Event('kalakas:permissions'));
+      } catch { if (active) setNotifStatus('Gagal membaca izin Android.'); }
+    };
+    void refresh();
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
+
   const handleEnablePush = async () => {
-    const res = await registerWebPush(session?.access_token);
-    setNotifStatus(res.message);
+    try {
+      const res = await registerWebPush(session?.access_token);
+      setNotifStatus(res.message);
+      if (isNativeAndroid) {
+        setPermissions(await androidStatus());
+        setNotifStatus(null);
+        window.dispatchEvent(new Event('kalakas:permissions'));
+      }
+    } catch { setNotifStatus('Gagal mengaktifkan notifikasi.'); }
   };
 
   const handleGenerateTelegramLink = async () => {
     setTgError(null);
     if (mode !== 'supabase' || !session?.access_token) {
-      setTgError('Masuk ke akun Cloud KalaKas terlebih dahulu untuk menghubungkan Bot Telegram.');
+      setTgError('Masuk untuk menyambungkan Telegram.');
       return;
     }
     try {
@@ -78,7 +105,7 @@ export const SettingsView: React.FC = () => {
       setTgToken(json.token || null);
       setTgCommand(json.command);
     } catch {
-      setTgError('Tidak dapat terhubung ke server Railway. Pastikan koneksi internet aktif.');
+      setTgError('Gagal terhubung. Periksa koneksi internet.');
     }
   };
 
@@ -94,17 +121,10 @@ export const SettingsView: React.FC = () => {
       <PageBanner
         tone="red"
         pose="chill"
-        title="Setelan, Bot & APK Android"
-        desc="Aktifkan pop-up alarm di laptop dan HP, sambungkan @Kalakas_Bot di Telegram, atau unduh file APK untuk dibagi ke teman."
+        title="Setelan"
+        desc="Atur pengingat, Telegram, dan aplikasi Android."
         actions={
           <>
-            <Btn
-              variant="yellow"
-              onClick={() => triggerTestAlarm()}
-              icon={<BellRing className="h-4 w-4" />}
-            >
-              Uji Pop-up Alarm
-            </Btn>
             <Btn
               variant="paper"
               onClick={togglePrivacyMode}
@@ -165,7 +185,7 @@ export const SettingsView: React.FC = () => {
             <div>
               <p className="text-sm font-extrabold text-ink">Sensor Angka Rupiah</p>
               <p className="text-xs font-semibold text-abu">
-                Tutup semua saldo dengan tanda titik saat buka di tempat ramai.
+                Samarkan saldo di layar.
               </p>
             </div>
             <Btn
@@ -192,26 +212,35 @@ export const SettingsView: React.FC = () => {
 
           <p className="mt-3 text-xs font-semibold leading-relaxed text-abu">
             {isNativeAndroid
-              ? 'Kamu memakai aplikasi Android KalaKas. Izinkan notifikasi supaya alarm tetap berbunyi walau layar HP terkunci.'
-              : 'Izinkan notifikasi browser supaya pengingat Cika tetap nongol di pojok layar Windows/Mac meskipun tab ditutup.'}
+              ? 'Izinkan pengingat saat layar terkunci.'
+              : 'Izinkan browser menampilkan pengingat.'}
           </p>
 
           <div className="mt-4 flex flex-wrap gap-2.5">
             <Btn variant="blue" onClick={handleEnablePush}>
-              Izinkan Notifikasi Pop-up
+              Izinkan notifikasi
             </Btn>
             <Btn
               variant="red"
               onClick={() => triggerTestAlarm()}
               icon={<BellRing className="h-4 w-4" />}
             >
-              Coba Bunyikan Alarm
+              Uji notifikasi
             </Btn>
           </div>
 
-          {notifStatus && (
+          {permissions?.denied && <Btn onClick={() => openNotificationSettings().catch(() => setNotifStatus('Buka Setelan Android, lalu pilih KalaKas.'))}>Buka pengaturan</Btn>}
+          {permissions?.exact && <Btn onClick={async () => {
+            try {
+              await openExactAlarmSettings();
+              setPermissions(await androidStatus());
+              setNotifStatus(null);
+              window.dispatchEvent(new Event('kalakas:permissions'));
+            } catch { setNotifStatus('Gagal membuka izin alarm.'); }
+          }}>Izinkan alarm presisi</Btn>}
+          {(notifStatus || permissions) && (
             <p className="mt-3 rounded-xl border-2 border-ink bg-kuning/40 px-3.5 py-2 text-xs font-extrabold text-ink">
-              {notifStatus}
+              {notifStatus || permissions?.message}
             </p>
           )}
 
@@ -223,7 +252,7 @@ export const SettingsView: React.FC = () => {
                   Bar Notifikasi Harian Tempel (Android)
                 </p>
                 <p className="text-xs font-semibold text-abu">
-                  Nongol terus di laci atas HP lengkap dengan tombol aksi cepat.
+                  Tampilkan ringkasan di laci notifikasi.
                 </p>
               </div>
               <Btn
@@ -257,14 +286,6 @@ export const SettingsView: React.FC = () => {
               </div>
             </div>
 
-            <Btn
-              size="sm"
-              variant="paper"
-              onClick={previewPinnedNotif}
-              className="mt-2.5 w-full"
-            >
-              Tes Munculkan Notifikasi Bar Sekarang
-            </Btn>
           </div>
         </section>
 
@@ -280,7 +301,7 @@ export const SettingsView: React.FC = () => {
           </div>
 
           <p className="mt-3 text-xs font-semibold leading-relaxed text-abu">
-            Sambungkan akunmu ke bot 24/7 di Railway untuk terima alarm di Telegram sekaligus catat cepat cukup kirim chat seperti{' '}
+            Contoh catatan lewat Telegram{' '}
             <code className="rounded border border-ink bg-kuning/40 px-1.5 py-0.5 font-extrabold text-ink">
               kopi 25rb gopay
             </code>
@@ -293,7 +314,7 @@ export const SettingsView: React.FC = () => {
             icon={<Send className="h-4 w-4" />}
             className="mt-4"
           >
-            Buat kode sambung Telegram
+            Buat kode tautan
           </Btn>
 
           {tgCommand && (
@@ -306,7 +327,7 @@ export const SettingsView: React.FC = () => {
                   className="kk-btn kk-btn-green w-full"
                 >
                   <Send className="h-4 w-4" />
-                  Buka @Kalakas_Bot & Sambungkan (1-Klik)
+                  Sambungkan Telegram
                 </a>
               )}
               <div className="flex items-center justify-between gap-2">
@@ -345,14 +366,9 @@ export const SettingsView: React.FC = () => {
           </div>
 
           <p className="mt-3 text-xs font-bold leading-relaxed text-ink/85">
-            Tanpa Play Store & cukup install sekali saja! Setiap ada pembaruan fitur, aplikasi di HP otomatis ikut terbarui.
+            Pasang APK untuk memakai fitur Android.
           </p>
 
-          <ol className="mt-3 list-decimal space-y-1 pl-4 text-xs font-bold text-ink">
-            <li>Unduh file KalaKas.apk dari tombol di bawah atau dari tab Actions GitHub.</li>
-            <li>Buka file di HP Android lalu izinkan pemasangan dari sumber ini.</li>
-            <li>Masuk ke akun masing-masing — jadwal & dompet langsung tersambung!</li>
-          </ol>
 
           <div className="mt-4">
             <a href={APK_DOWNLOAD_URL} download className="kk-btn kk-btn-ink">
@@ -367,7 +383,7 @@ export const SettingsView: React.FC = () => {
       <section className="kk-flat bg-white p-5">
         <h2 className="font-display text-2xl font-900 uppercase">Brankas Ekspor & Cadangan</h2>
         <p className="mt-1 text-xs font-semibold text-abu">
-          Unduh seluruh catatan transaksimu ke Excel/CSV atau simpan salinan JSON kapan saja.
+          Ekspor transaksi atau cadangkan semua data.
         </p>
         <div className="mt-4 flex flex-wrap gap-2.5">
           <Btn
@@ -375,7 +391,7 @@ export const SettingsView: React.FC = () => {
             onClick={exportTransactionsCsv}
             icon={<Download className="h-4 w-4" />}
           >
-            Unduh Buku Kas (CSV / Excel)
+            Unduh CSV
           </Btn>
           <Btn
             variant="paper"

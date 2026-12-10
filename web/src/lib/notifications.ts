@@ -1,8 +1,44 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { API_URL, VAPID_PUBLIC_KEY } from './supabase';
 
-export const isNativeAndroid = Capacitor.isNativePlatform();
+export const isNativeAndroid = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+
+export const hasNativeNotifications = isNativeAndroid && Capacitor.isPluginAvailable('LocalNotifications');
+const settings = registerPlugin<{ open(): Promise<void> }>('NotificationSettings');
+export const openNotificationSettings = () => settings.open();
+export const openExactAlarmSettings = () => LocalNotifications.changeExactNotificationSetting();
+export async function androidStatus() {
+  if (!hasNativeNotifications) return { message: 'Plugin notifikasi tidak tersedia. Perbarui APK.', granted: false, denied: false, exact: false };
+  const [permission, precision] = await Promise.all([
+    LocalNotifications.checkPermissions(), LocalNotifications.checkExactNotificationSetting(),
+  ]);
+  const denied = permission.display === 'denied';
+  const exact = precision.exact_alarm !== 'granted';
+  const message = denied ? 'Izin notifikasi ditolak.' : permission.display !== 'granted'
+    ? 'Notifikasi belum diizinkan.' : exact ? 'Alarm presisi belum diizinkan.' : 'Notifikasi dan alarm presisi aktif.';
+  return { message, granted: permission.display === 'granted', denied, exact };
+}
+
+let channels: Promise<void> | undefined;
+export function prepareChannels() {
+  if (!hasNativeNotifications) return Promise.resolve();
+  return channels ??= Promise.all([
+    LocalNotifications.createChannel({ id: 'kalakas_alarm', name: 'Alarm Pengingat',
+      importance: 5, visibility: 1, sound: 'kalakas_alarm.wav', vibration: true, lights: true }),
+    LocalNotifications.createChannel({ id: 'kalakas_bar', name: 'Bar Harian', importance: 2, vibration: false }),
+  ]).then(() => {}).catch(error => { channels = undefined; throw error; });
+}
+
+let audio: AudioContext | undefined;
+function unlockAudio() {
+  const Context = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Context) return;
+  audio ??= new Context();
+  void audio.resume().catch(() => {});
+}
+window.addEventListener('click', unlockAudio, { once: true });
+window.addEventListener('keydown', unlockAudio, { once: true });
 
 const PINNED_BAR_NOTIF_ID = 900001;
 let quickBarActionsRegistered = false;
@@ -12,11 +48,8 @@ let quickBarActionsRegistered = false;
  */
 export function playAlarmSound(): void {
   try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    const ctx = audio;
+    if (!ctx || ctx.state !== "running") return;
     const notes = [587.33, 783.99, 1046.5];
     notes.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
@@ -39,6 +72,8 @@ export function playAlarmSound(): void {
 
 export async function requestNotificationPermission(): Promise<'granted' | 'denied' | 'unsupported'> {
   if (isNativeAndroid) {
+    if (!hasNativeNotifications) return 'unsupported';
+    await prepareChannels();
     const perm = await LocalNotifications.requestPermissions();
     return perm.display === 'granted' ? 'granted' : 'denied';
   }
@@ -53,7 +88,8 @@ export async function requestNotificationPermission(): Promise<'granted' | 'deni
  * Tombol: "+ Catat Kas" | "Olahraga" | "+ Agenda"
  */
 export async function initAndroidQuickBarListeners(): Promise<void> {
-  if (!isNativeAndroid || quickBarActionsRegistered) return;
+  if (!hasNativeNotifications || quickBarActionsRegistered) return;
+  quickBarActionsRegistered = true;
   try {
     await LocalNotifications.registerActionTypes({
       types: [
@@ -79,9 +115,8 @@ export async function initAndroidQuickBarListeners(): Promise<void> {
       window.dispatchEvent(new CustomEvent('kalakas:quick-action', { detail: targetTab }));
     });
 
-    quickBarActionsRegistered = true;
   } catch {
-    // Abaikan jika plugin belum siap
+    quickBarActionsRegistered = false;
   }
 }
 
@@ -94,15 +129,16 @@ export async function syncPinnedDailyNotificationBar(opts: {
   todayExpenseFormatted: string;
   workoutSummary: string;
   pendingAgendaCount: number;
-  forcePreviewBrowser?: boolean;
 }): Promise<void> {
   const title = `Pengeluaran hari ini: ${opts.todayExpenseFormatted}`;
   const body = `Olahraga: ${opts.workoutSummary} • Agenda aktif: ${opts.pendingAgendaCount}`;
 
   if (isNativeAndroid) {
     try {
+      if (!hasNativeNotifications) return;
+      await prepareChannels();
       if (!opts.enabled) {
-        await LocalNotifications.cancel({ notifications: [{ id: PINNED_BAR_NOTIF_ID }] });
+        await LocalNotifications.removeDeliveredNotifications({ notifications: [{ id: PINNED_BAR_NOTIF_ID, title, body }] });
         return;
       }
       const perm = await LocalNotifications.checkPermissions();
@@ -115,6 +151,7 @@ export async function syncPinnedDailyNotificationBar(opts: {
             id: PINNED_BAR_NOTIF_ID,
             title,
             body,
+            channelId: 'kalakas_bar',
             ongoing: true,
             autoCancel: false,
             actionTypeId: 'KALAKAS_QUICK_BAR',
@@ -131,105 +168,48 @@ export async function syncPinnedDailyNotificationBar(opts: {
     return;
   }
 
-  if (opts.forcePreviewBrowser) {
-    const perm = await requestNotificationPermission();
-    if (perm === 'granted') {
-      showBrowserPopupNotification(`KalaKas • ${title}`, body);
-    }
-  }
 }
 
-/**
- * Jadwalkan pengingat harian berulang untuk Daily Habit / Olahraga di Android
- */
-export async function scheduleDailyHabitNotification(opts: {
-  habitId: string;
-  title: string;
-  targetLabel: string;
-  reminderTime: string; // 'HH:MM'
-  enabled: boolean;
-}): Promise<void> {
-  // Buat numeric ID deterministik dari string habitId (range 700000..799999)
-  let hash = 0;
-  for (let i = 0; i < opts.habitId.length; i++) {
-    hash = (hash * 31 + opts.habitId.charCodeAt(i)) % 99999;
-  }
-  const notifId = 700000 + Math.abs(hash);
+type AlarmPlan = { key: string; title: string; body: string; at?: string; time?: string };
 
-  if (!isNativeAndroid) return;
-
-  try {
-    await LocalNotifications.cancel({ notifications: [{ id: notifId }] });
-    if (!opts.enabled) return;
-
-    const [hStr, mStr] = opts.reminderTime.split(':');
-    const hour = Number(hStr);
-    const minute = Number(mStr);
-    if (!Number.isFinite(hour) || !Number.isFinite(minute)) return;
-
-    const perm = await LocalNotifications.checkPermissions();
-    if (perm.display !== 'granted') return;
-
-    await LocalNotifications.schedule({
-      notifications: [
-        {
-          id: notifId,
-          title: `Cika ingetin: ${opts.title}`,
-          body: `Target hari ini ${opts.targetLabel} — yuk gerak sebentar biar streak tetap nyala!`,
-          schedule: {
-            on: { hour, minute },
-            allowWhileIdle: true,
-          },
-          smallIcon: 'ic_stat_cika',
-          iconColor: '#1E9E5A',
-          sound: 'default',
-          extra: { tab: 'workout' },
-        },
-      ],
-    });
-  } catch {
-    // Abaikan
-  }
+function alarmId(key: string) {
+  let hash = 2166136261;
+  for (const ch of key) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
+  return 1000000 + ((hash >>> 0) % 2146483647);
 }
 
-export async function scheduleDeviceReminder(opts: {
-  idNum: number;
-  title: string;
-  body: string;
-  triggerAt: Date;
-}): Promise<void> {
-  if (isNativeAndroid) {
-    try {
-      await LocalNotifications.schedule({
-        notifications: [
-          {
-            id: opts.idNum,
-            title: opts.title,
-            body: opts.body,
-            schedule: { at: opts.triggerAt, allowWhileIdle: true },
-            smallIcon: 'ic_stat_cika',
-            iconColor: '#E0301E',
-            sound: 'default',
-          },
-        ],
-      });
-    } catch {
-      // Abaikan jika izin belum diberikan
+// Serialize native updates so older schedules cannot overwrite newer edits.
+let alarmQueue = Promise.resolve();
+export function syncDeviceAlarms(plans: AlarmPlan[]) {
+  if (!hasNativeNotifications) return Promise.resolve();
+  alarmQueue = alarmQueue.catch(() => {}).then(async () => {
+    await prepareChannels();
+    const { notifications } = await LocalNotifications.getPending();
+    const desired = new Map(plans.filter(p => !p.at || Date.parse(p.at) > Date.now()).map(p => [alarmId(p.key), p]));
+    const obsolete = notifications.filter(n => n.id !== PINNED_BAR_NOTIF_ID && !desired.has(n.id));
+    if (obsolete.length) await LocalNotifications.cancel({ notifications: obsolete.map(({ id }) => ({ id })) });
+    if ((await LocalNotifications.checkPermissions()).display !== 'granted') return;
+    const { exact_alarm } = await LocalNotifications.checkExactNotificationSetting();
+    for (const [id, plan] of desired) {
+      const signature = JSON.stringify([plan, exact_alarm]);
+      if (notifications.some(n => n.id === id && n.extra?.signature === signature)) continue;
+      const [hour, minute] = (plan.time || '').split(':').map(Number);
+      await LocalNotifications.schedule({ notifications: [{
+        id, title: plan.title, body: plan.body,
+        schedule: plan.at ? { at: new Date(plan.at), allowWhileIdle: true }
+          : { on: { hour, minute }, allowWhileIdle: true },
+        channelId: 'kalakas_alarm', smallIcon: 'ic_stat_cika', sound: 'kalakas_alarm.wav',
+        extra: { signature, tab: plan.time ? 'workout' : 'calendar' },
+      }] });
     }
-    return;
-  }
+  });
+  return alarmQueue;
+}
 
-  if (
-    'Notification' in window &&
-    Notification.permission === 'granted' &&
-    opts.triggerAt.getTime() <= Date.now() + 2000
-  ) {
-    new Notification(opts.title, {
-      body: opts.body,
-      icon: '/mascot/cika-head.png',
-      requireInteraction: true,
-    });
-  }
+export async function testNativeAlarm() {
+  await prepareChannels();
+  await LocalNotifications.schedule({ notifications: [{ id: 900002, title: 'Uji notifikasi',
+    body: 'Pengingat KalaKas aktif.', channelId: 'kalakas_alarm', smallIcon: 'ic_stat_cika', sound: 'kalakas_alarm.wav' }] });
 }
 
 export function showBrowserPopupNotification(title: string, body: string): void {
@@ -259,13 +239,14 @@ export async function registerWebPush(
   accessToken?: string
 ): Promise<{ ok: boolean; message: string }> {
   if (isNativeAndroid) {
+    if (!hasNativeNotifications) return { ok: false, message: (await androidStatus()).message };
     const p = await requestNotificationPermission();
     if (p === 'granted') await initAndroidQuickBarListeners();
     return {
       ok: p === 'granted',
       message:
         p === 'granted'
-          ? 'Notifikasi, Alarm & Bar Harian Android aktif!'
+          ? (await androidStatus()).message
           : 'Izin notifikasi Android ditolak.',
     };
   }
@@ -285,7 +266,7 @@ export async function registerWebPush(
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY) as BufferSource,
       });
-      await fetch(`${API_URL}/api/push/subscribe`, {
+      const response = await fetch(`${API_URL}/api/push/subscribe`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -296,7 +277,8 @@ export async function registerWebPush(
           subscription: sub.toJSON(),
         }),
       });
-      return { ok: true, message: 'Pop-up Desktop + Web Push 24/7 aktif!' };
+      if (!response.ok) throw new Error('Pendaftaran Web Push gagal.');
+      return { ok: true, message: 'Web Push aktif.' };
     }
     return { ok: true, message: 'Notifikasi pop-up Desktop aktif!' };
   } catch (err) {

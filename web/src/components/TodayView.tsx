@@ -4,7 +4,6 @@ import {
   ArrowLeftRight,
   ArrowRight,
   ArrowUpRight,
-  BellRing,
   CalendarClock,
   Check,
   CheckSquare,
@@ -38,7 +37,6 @@ export const TodayView: React.FC<TodayViewProps> = ({ onNavigate }) => {
     toggleTaskStatus,
     toggleHabitDate,
     payLinkedTask,
-    triggerTestAlarm,
   } = useStore();
 
   const today = useMemo(() => new Date(), []);
@@ -121,17 +119,6 @@ export const TodayView: React.FC<TodayViewProps> = ({ onNavigate }) => {
               </div>
             </div>
             <Mascot pose="hello" className="-mr-2 h-32 w-32 shrink-0 sm:h-36 sm:w-36" />
-          </div>
-          <div className="flex items-center justify-between border-t-2 border-dashed border-ink/25 bg-wall/70 px-4 py-2.5">
-            <span className="text-xs font-extrabold text-abu">Uji bunyi pengingat</span>
-            <Btn
-              size="sm"
-              variant="red"
-              onClick={() => triggerTestAlarm()}
-              icon={<BellRing className="h-3.5 w-3.5" />}
-            >
-              Tes Pop-up Alarm
-            </Btn>
           </div>
         </div>
 
@@ -262,7 +249,7 @@ export const TodayView: React.FC<TodayViewProps> = ({ onNavigate }) => {
           icon={<ArrowRight className="h-4 w-4" />}
           className="self-start sm:self-auto"
         >
-          Catat gerak / gym
+          Catat olahraga
         </Btn>
       </div>
 
@@ -287,8 +274,8 @@ export const TodayView: React.FC<TodayViewProps> = ({ onNavigate }) => {
           {upcomingTasks.length === 0 ? (
             <EmptyState
               pose="sleep"
-              title="Tidak ada agenda tersisa!"
-              desc="Cika lagi rebahan. Ketik jadwal atau pengeluaran baru di kotak Catat Kilat di atas."
+              title="Belum ada agenda"
+              desc="Tambahkan agenda lewat Catat Kilat."
               action={
                 <Btn variant="yellow" onClick={() => onNavigate('calendar')}>
                   Tambah jadwal baru
@@ -362,15 +349,6 @@ export const TodayView: React.FC<TodayViewProps> = ({ onNavigate }) => {
                             Bayar 1-klik
                           </Btn>
                         )}
-                        <Btn
-                          size="sm"
-                          variant="paper"
-                          onClick={() => triggerTestAlarm(task)}
-                          icon={<BellRing className="h-3.5 w-3.5 text-merah" />}
-                          title="Munculkan pop-up alarm"
-                        >
-                          Pop-up
-                        </Btn>
                       </div>
                     </div>
                   </div>

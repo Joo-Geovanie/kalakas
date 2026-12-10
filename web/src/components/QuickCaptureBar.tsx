@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, CalendarPlus, Check, Wallet, Zap } from 'lucide-react';
+import { ArrowRight, CalendarPlus, Wallet, Zap } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { formatTime, parseQuickCapture } from '../lib/format';
 import { Btn, Chip, Money } from './ui';
@@ -14,7 +14,6 @@ const EXAMPLES = [
 export const QuickCaptureBar: React.FC = () => {
   const { wallets, categories, addTask, addTransaction } = useStore();
   const [input, setInput] = useState('');
-  const [feedback, setFeedback] = useState<string | null>(null);
 
   const preview = useMemo(() => parseQuickCapture(input), [input]);
 
@@ -32,30 +31,25 @@ export const QuickCaptureBar: React.FC = () => {
 
       const defaultCat = categories.find((c) => c.type === preview.txType);
 
-      await addTransaction({
+      void addTransaction({
         type: preview.txType || 'expense',
         wallet_id: matchedWallet.id,
         category_id: defaultCat?.id ?? null,
         amount: preview.amount,
         note: preview.title,
       });
-      setFeedback(
-        `${preview.txType === 'income' ? 'Pemasukan' : 'Pengeluaran'} tercatat ke dompet ${matchedWallet.name}!`
-      );
     } else {
-      await addTask({
+      void addTask({
         title: preview.title,
         task_type: 'agenda',
         priority: preview.priority || 'medium',
-        start_at: preview.dueAt || new Date().toISOString(),
-        enableReminder: true,
+        start_at: preview.dueAt || null,
+        enableReminder: Boolean(preview.dueAt),
         isPersistent: preview.priority === 'high' || preview.priority === 'critical',
       });
-      setFeedback(`Agenda "${preview.title}" masuk kalender + alarm!`);
     }
 
     setInput('');
-    window.setTimeout(() => setFeedback(null), 3500);
   };
 
   return (
@@ -71,12 +65,6 @@ export const QuickCaptureBar: React.FC = () => {
               Ketik uang atau jadwal seperti chat biasa
             </span>
           </div>
-          {feedback && !preview && (
-            <span className="inline-flex items-center gap-1 rounded-full border-2 border-ink bg-cicak px-2.5 py-0.5 text-xs font-extrabold text-ink">
-              <Check className="h-3.5 w-3.5" />
-              {feedback}
-            </span>
-          )}
         </div>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-2.5 sm:flex-row">
@@ -84,7 +72,7 @@ export const QuickCaptureBar: React.FC = () => {
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder='Tulis di sini... misal "Nasi padang 32rb gopay" atau "Rapat tim besok 10:00 !penting"'
+            placeholder='Misal: kopi 25rb gopay'
             className="w-full flex-1 px-4 py-3 text-sm"
           />
           <Btn
@@ -137,7 +125,7 @@ export const QuickCaptureBar: React.FC = () => {
               <>
                 <Chip tone="blue">
                   <CalendarPlus className="h-3 w-3" />
-                  Agenda + Alarm
+                  {preview.dueAt ? 'Agenda + alarm' : 'Agenda'}
                 </Chip>
                 <span className="text-sm font-extrabold text-ink">{preview.title}</span>
                 {preview.dueAt && <Chip tone="paper">Pukul {formatTime(preview.dueAt)}</Chip>}

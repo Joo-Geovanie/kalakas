@@ -5,8 +5,7 @@ import { formatRupiah, isSameDay, toDateKey } from '../lib/format';
 import {
   initAndroidQuickBarListeners,
   playAlarmSound,
-  scheduleDailyHabitNotification,
-  scheduleDeviceReminder,
+  androidStatus, hasNativeNotifications, isNativeAndroid, prepareChannels, syncDeviceAlarms, testNativeAlarm,
   showBrowserPopupNotification,
   syncPinnedDailyNotificationBar,
 } from '../lib/notifications';
@@ -14,6 +13,7 @@ import { isSupabaseEnabled, supabase } from '../lib/supabase';
 import type {
   AssetClass,
   Category,
+  ChecklistItem,
   DailyHabit,
   InvestmentLog,
   InvestmentPocket,
@@ -33,6 +33,10 @@ import type {
 const LOCAL_STORAGE_KEY = 'kalakas_local_data_v1';
 const PRIVACY_KEY = 'kalakas_privacy_mode';
 const PINNED_BAR_KEY = 'kalakas_pinned_notif_bar';
+const EMPTY_DATA: LocalStoreData = {
+  wallets: [], categories: [], tasks: [], reminders: [], transactions: [],
+  investmentPockets: [], investmentLogs: [], workoutLogs: [], dailyHabits: [],
+};
 
 export interface ActiveAlarm {
   reminder: Reminder;
@@ -61,10 +65,10 @@ interface StoreContextValue {
 
   pinnedNotifEnabled: boolean;
   togglePinnedNotif: () => void;
-  previewPinnedNotif: () => Promise<void>;
+
 
   activeAlarm: ActiveAlarm | null;
-  triggerTestAlarm: (task?: Task) => void;
+  triggerTestAlarm: () => void;
   acknowledgeAlarm: (reminderId: string, markTaskDone?: boolean) => Promise<void>;
   snoozeAlarm: (reminderId: string, minutes: number) => Promise<void>;
 
@@ -108,7 +112,7 @@ interface StoreContextValue {
     admin_fee?: number;
     note: string;
     transacted_at?: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   deleteTransaction: (txId: string) => Promise<void>;
 
   // Investment actions (Manual)
@@ -170,6 +174,7 @@ function loadLocalData(): LocalStoreData {
       return {
         ...seed,
         ...parsed,
+        reminders: (parsed.reminders ?? []).filter(r => !['r-1', 'r-2'].includes(r.id)),
         workoutLogs: Array.isArray(parsed.workoutLogs) ? parsed.workoutLogs : seed.workoutLogs,
         dailyHabits: Array.isArray(parsed.dailyHabits) ? parsed.dailyHabits : seed.dailyHabits,
       };
@@ -223,10 +228,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Persist local data saat berada di mode lokal
   useEffect(() => {
-    if (mode === 'local') {
+    if (mode === 'local' && !needsAuth && !loading) {
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(data));
     }
-  }, [data, mode]);
+  }, [data, mode, loading, needsAuth]);
 
   const togglePrivacyMode = useCallback(() => {
     setPrivacyMode((prev) => {
@@ -236,12 +241,31 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   }, []);
 
+  const [toast, setToast] = useState('');
+  const toastTimer = useRef<number | undefined>(undefined);
+  const notify = useCallback((message: string) => {
+    window.clearTimeout(toastTimer.current);
+    setToast(message);
+    toastTimer.current = window.setTimeout(() => setToast(''), 3500);
+  }, []);
+
+  type Edit = (prev: LocalStoreData) => LocalStoreData;
+  const sync = useMemo(() => ({
+    version: 0, base: EMPTY_DATA, pending: [] as Edit[], tail: Promise.resolve(),
+  }), [mode, userId]);
+  const activeSync = useRef(sync);
+  activeSync.current = sync;
   // Load semua data dari Supabase: hanya tampilkan splash loading SEKALI di awal login,
   // semua sinkronisasi berikutnya berjalan diam-diam (silent) tanpa me-refresh/unmount layar!
   const fetchSupabaseData = useCallback(async () => {
     if (!supabase || !userId) return;
+    if (sync.pending.length || activeSync.current !== sync) return;
+    const version = ++sync.version;
     const isInitialLoadForUser = loadedUserIdRef.current !== userId;
     if (isInitialLoadForUser) {
+      setProfile(null);
+      setData(EMPTY_DATA);
+      setActiveAlarm(null);
       setLoading(true);
     }
     try {
@@ -258,6 +282,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         supabase.from('daily_habits').select('*').order('created_at', { ascending: true }),
       ]);
 
+      if (version !== sync.version || activeSync.current !== sync) return;
+      if ([profRes,wRes,cRes,tRes,rRes,txRes,invRes,ilogRes,wkRes,hbRes].some(result => result.error)) {
+        notify('Gagal memuat data.');
+        return;
+      }
       if (profRes.data) {
         setProfile({
           id: profRes.data.id,
@@ -302,7 +331,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (seeded.data) habitsRows = seeded.data;
       }
 
-      setData({
+      if (version !== sync.version || activeSync.current !== sync) return;
+      const fresh: LocalStoreData = {
         wallets: (wRes.data ?? []).map((w) => ({ ...w, balance: Number(w.balance) })),
         categories: (cRes.data ?? []).map((c) => ({
           ...c,
@@ -339,14 +369,50 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ...h,
           completed_dates: Array.isArray(h.completed_dates) ? h.completed_dates : [],
         })),
-      });
+      };
+      sync.base = fresh;
+      setData(fresh);
       loadedUserIdRef.current = userId;
+    } catch {
+      if (activeSync.current === sync) notify('Gagal memuat data.');
     } finally {
-      if (isInitialLoadForUser) {
+      if (isInitialLoadForUser && version === sync.version && activeSync.current === sync) {
         setLoading(false);
       }
     }
-  }, [userId, userEmail]);
+  }, [userId, userEmail, sync, notify]);
+
+  const mutate = useCallback(async (edit: Edit, write: (client: NonNullable<typeof supabase>, next: LocalStoreData) => Promise<void>) => {
+    if (mode === 'local' || !supabase) {
+      setData(edit);
+      notify('Tersimpan.');
+      return true;
+    }
+    const client = supabase;
+    sync.version++;
+    sync.pending.push(edit);
+    setData(edit);
+    let saved = false;
+    const persist = async () => {
+      if (activeSync.current !== sync) return;
+      try {
+        const next = edit(sync.base);
+        await write(client, next);
+        sync.base = next;
+        saved = true;
+      } catch {
+        // Replay only the remaining edits over confirmed data.
+      }
+      sync.pending.shift();
+      if (activeSync.current !== sync) return;
+      setData(sync.pending.reduce((state, next) => next(state), sync.base));
+      notify(saved ? 'Tersimpan.' : 'Gagal menyimpan perubahan.');
+      if (!sync.pending.length) void fetchSupabaseData();
+    };
+    sync.tail = sync.tail.then(persist);
+    await sync.tail;
+    return saved;
+  }, [sync, mode, fetchSupabaseData, notify]);
 
   // Pantau Auth session Supabase (hindari ganti referensi object session saat pindah tab / focus window)
   useEffect(() => {
@@ -415,13 +481,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Mesin pengecek Pop-up Anti-Lupa di sisi klien (cek tiap 15 detik)
   useEffect(() => {
+    if (loading || needsAuth || (mode === 'supabase' && loadedUserIdRef.current !== userId)) return;
     const checkDueReminders = () => {
       if (activeAlarm) return;
       const nowMs = Date.now();
       const due = data.reminders.find(
         (r) =>
           (r.status === 'pending' || r.status === 'snoozed') &&
-          new Date(r.trigger_at).getTime() <= nowMs
+          Date.parse(r.trigger_at) >= nowMs - 15 * 60000 && Date.parse(r.trigger_at) <= nowMs &&
+          data.tasks.some(t => t.id === r.task_id && t.status === 'todo')
       );
       if (!due) return;
       const task = data.tasks.find((t) => t.id === due.task_id && t.status === 'todo');
@@ -432,42 +500,50 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       showBrowserPopupNotification('Pengingat Anti-Lupa KalaKas', task.title);
     };
 
+    checkDueReminders();
     const timer = window.setInterval(checkDueReminders, 15000);
     return () => window.clearInterval(timer);
-  }, [data.reminders, data.tasks, activeAlarm]);
+  }, [data.reminders, data.tasks, activeAlarm, loading, needsAuth, mode, userId]);
 
   const triggerTestAlarm = useCallback(
-    (customTask?: Task) => {
-      const targetTask =
-        customTask ??
-        data.tasks.find((t) => t.status === 'todo') ?? {
-          id: 'demo-alarm',
-          title: 'Bayar tagihan WiFi & cek agenda malam ini',
-          notes: 'Ini contoh Pop-up Anti-Lupa. Klik Selesai, Bayar, atau Tunda agar alarm berhenti.',
-          task_type: 'bill' as TaskType,
-          priority: 'critical' as TaskPriority,
-          status: 'todo' as const,
-          category_tag: 'Tagihan',
-          start_at: new Date().toISOString(),
-          due_at: new Date().toISOString(),
-          is_all_day: false,
-          recurrence_rule: null,
-          checklist: [],
-          meeting_url: null,
-          linked_amount: 375000,
-          linked_wallet_id: data.wallets[0]?.id ?? null,
-          completed_at: null,
-          created_at: new Date().toISOString(),
-        };
+    async () => {
+      if (isNativeAndroid) {
+        try {
+          const status = await androidStatus();
+          if (!status.granted) {
+            notify(status.message);
+            return;
+          }
+          await testNativeAlarm();
+        } catch { notify('Uji notifikasi gagal. Periksa izin Android.'); return; }
+      }
+      const targetTask: Task = {
+        id: 'demo-alarm',
+        title: 'Uji notifikasi',
+        notes: 'Pengingat KalaKas aktif.',
+        task_type: 'agenda',
+        priority: 'medium',
+        status: 'todo',
+        category_tag: 'Uji',
+        start_at: new Date().toISOString(),
+        due_at: new Date().toISOString(),
+        is_all_day: false,
+        recurrence_rule: null,
+        checklist: [],
+        meeting_url: null,
+        linked_amount: null,
+        linked_wallet_id: null,
+        completed_at: null,
+        created_at: new Date().toISOString(),
+      };
 
-      const existingRem = data.reminders.find((r) => r.task_id === targetTask.id);
-      const alarmReminder: Reminder = existingRem ?? {
+      const alarmReminder: Reminder = {
         id: 'test-rem-' + Date.now(),
         task_id: targetTask.id,
         trigger_at: new Date().toISOString(),
-        is_persistent: true,
+        is_persistent: false,
         snooze_interval_min: 10,
-        nag_count: 1,
+        nag_count: 0,
         status: 'pending',
       };
 
@@ -475,29 +551,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       playAlarmSound();
       showBrowserPopupNotification('Pengingat Anti-Lupa KalaKas', targetTask.title);
     },
-    [data.tasks, data.reminders, data.wallets]
+    [notify]
   );
 
   const acknowledgeAlarm = useCallback(
     async (reminderId: string, markTaskDone = false) => {
       const current = activeAlarm;
       setActiveAlarm(null);
+      if (reminderId.startsWith('test-rem-')) return;
 
-      if (mode === 'supabase' && supabase) {
-        if (!reminderId.startsWith('test-rem-')) {
-          await supabase.from('reminders').update({ status: 'acknowledged' }).eq('id', reminderId);
-        }
-        if (markTaskDone && current?.task.id && current.task.id !== 'demo-alarm') {
-          await supabase
-            .from('tasks')
-            .update({ status: 'done', completed_at: new Date().toISOString() })
-            .eq('id', current.task.id);
-        }
-        await fetchSupabaseData();
-        return;
-      }
-
-      setData((prev) => ({
+      await mutate((prev) => ({
         ...prev,
         reminders: prev.reminders.map((r) =>
           r.id === reminderId ? { ...r, status: 'acknowledged' } : r
@@ -510,43 +573,40 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   : t
               )
             : prev.tasks,
-      }));
+      }), async client => {
+        await client.from('reminders').update({ status: 'acknowledged' }).eq('id', reminderId).throwOnError();
+        if (markTaskDone && current?.task.id && current.task.id !== 'demo-alarm') {
+          await client
+            .from('tasks')
+            .update({ status: 'done', completed_at: new Date().toISOString() })
+            .eq('id', current.task.id).throwOnError();
+        }
+      });
     },
-    [activeAlarm, mode, fetchSupabaseData]
+    [activeAlarm, mutate]
   );
 
   const snoozeAlarm = useCallback(
     async (reminderId: string, minutes: number) => {
       const nextIso = new Date(Date.now() + minutes * 60 * 1000).toISOString();
-      const taskTitle = activeAlarm?.task.title || 'Agenda KalaKas';
       setActiveAlarm(null);
+      if (reminderId.startsWith('test-rem-')) return;
 
-      await scheduleDeviceReminder({
-        idNum: Math.floor(Math.random() * 100000),
-        title: 'Pengingat Tunda KalaKas',
-        body: taskTitle,
-        triggerAt: new Date(nextIso),
-      });
-
-      if (mode === 'supabase' && supabase && !reminderId.startsWith('test-rem-')) {
-        await supabase
-          .from('reminders')
-          .update({ status: 'snoozed', trigger_at: nextIso })
-          .eq('id', reminderId);
-        await fetchSupabaseData();
-        return;
-      }
-
-      setData((prev) => ({
+      await mutate((prev) => ({
         ...prev,
         reminders: prev.reminders.map((r) =>
           r.id === reminderId
             ? { ...r, status: 'snoozed', trigger_at: nextIso, nag_count: r.nag_count + 1 }
             : r
         ),
-      }));
+      }), async client => {
+        await client
+          .from('reminders')
+          .update({ status: 'snoozed', trigger_at: nextIso })
+          .eq('id', reminderId).throwOnError();
+      });
     },
-    [activeAlarm, mode, fetchSupabaseData]
+    [activeAlarm, mutate]
   );
 
   // Auth Actions
@@ -582,44 +642,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const startIso = input.start_at;
       const shouldRemind = input.enableReminder !== false && Boolean(startIso);
 
-      if (mode === 'supabase' && supabase && session?.user) {
-        const { data: inserted } = await supabase
-          .from('tasks')
-          .insert({
-            user_id: session.user.id,
-            title: input.title,
-            notes: input.notes || '',
-            task_type: input.task_type,
-            priority: input.priority,
-            category_tag: input.category_tag || 'Pribadi',
-            start_at: startIso,
-            due_at: startIso,
-            recurrence_rule: input.recurrence_rule ?? null,
-            linked_amount: input.linked_amount ?? null,
-            linked_wallet_id: input.linked_wallet_id ?? null,
-          })
-          .select('id')
-          .single();
-
-        if (inserted && shouldRemind && startIso) {
-          await supabase.from('reminders').insert({
-            user_id: session.user.id,
-            task_id: inserted.id,
-            trigger_at: startIso,
-            is_persistent: input.isPersistent ?? (input.priority === 'high' || input.priority === 'critical'),
-            snooze_interval_min: input.snoozeIntervalMin ?? 10,
-          });
-          await scheduleDeviceReminder({
-            idNum: Math.floor(Math.random() * 100000),
-            title: 'Pengingat KalaKas',
-            body: input.title,
-            triggerAt: new Date(startIso),
-          });
-        }
-        await fetchSupabaseData();
-        return;
-      }
-
       const newTask: Task = {
         id: genId(),
         title: input.title,
@@ -653,22 +675,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             }
           : null;
 
-      if (newRem && startIso) {
-        await scheduleDeviceReminder({
-          idNum: Math.floor(Math.random() * 100000),
-          title: 'Pengingat KalaKas',
-          body: input.title,
-          triggerAt: new Date(startIso),
-        });
-      }
-
-      setData((prev) => ({
+      await mutate((prev) => ({
         ...prev,
         tasks: [newTask, ...prev.tasks],
         reminders: newRem ? [...prev.reminders, newRem] : prev.reminders,
-      }));
+      }), async client => {
+        await client.from('tasks').insert({ ...newTask, user_id: userId }).throwOnError();
+        if (newRem) {
+          await client.from('reminders').insert({ ...newRem, user_id: userId }).throwOnError();
+        }
+      });
     },
-    [mode, session, fetchSupabaseData]
+    [userId, mutate]
   );
 
   const toggleTaskStatus = useCallback(
@@ -678,19 +696,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const nextStatus = target.status === 'done' ? 'todo' : 'done';
       const completedAt = nextStatus === 'done' ? new Date().toISOString() : null;
 
-      if (mode === 'supabase' && supabase) {
-        await supabase
-          .from('tasks')
-          .update({ status: nextStatus, completed_at: completedAt })
-          .eq('id', taskId);
-        if (nextStatus === 'done') {
-          await supabase.from('reminders').update({ status: 'acknowledged' }).eq('task_id', taskId);
-        }
-        await fetchSupabaseData();
-        return;
-      }
-
-      setData((prev) => ({
+      await mutate((prev) => ({
         ...prev,
         tasks: prev.tasks.map((t) =>
           t.id === taskId ? { ...t, status: nextStatus, completed_at: completedAt } : t
@@ -699,65 +705,50 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           nextStatus === 'done'
             ? prev.reminders.map((r) => (r.task_id === taskId ? { ...r, status: 'acknowledged' } : r))
             : prev.reminders,
-      }));
+      }), async client => {
+        await client
+          .from('tasks')
+          .update({ status: nextStatus, completed_at: completedAt })
+          .eq('id', taskId).throwOnError();
+        if (nextStatus === 'done') {
+          await client.from('reminders').update({ status: 'acknowledged' }).eq('task_id', taskId).throwOnError();
+        }
+      });
     },
-    [data.tasks, mode, fetchSupabaseData]
+    [data.tasks, mutate]
   );
 
-  const toggleChecklistItem = useCallback(
-    async (taskId: string, itemId: string) => {
-      const target = data.tasks.find((t) => t.id === taskId);
-      if (!target) return;
-      const updated = target.checklist.map((c) => (c.id === itemId ? { ...c, done: !c.done } : c));
+  const editChecklist = useCallback(async (taskId: string, edit: (items: ChecklistItem[]) => ChecklistItem[]) => {
+    await mutate(prev => ({
+      ...prev,
+      tasks: prev.tasks.map(t => t.id === taskId ? { ...t, checklist: edit(t.checklist) } : t),
+    }), async (client, next) => {
+      const task = next.tasks.find(t => t.id === taskId);
+      if (!task) throw new Error('Agenda tidak ditemukan.');
+      await client.from('tasks').update({ checklist: task.checklist }).eq('id', taskId).throwOnError();
+    });
+  }, [mutate]);
 
-      if (mode === 'supabase' && supabase) {
-        await supabase.from('tasks').update({ checklist: updated }).eq('id', taskId);
-        await fetchSupabaseData();
-        return;
-      }
-      setData((prev) => ({
-        ...prev,
-        tasks: prev.tasks.map((t) => (t.id === taskId ? { ...t, checklist: updated } : t)),
-      }));
-    },
-    [data.tasks, mode, fetchSupabaseData]
-  );
+  const toggleChecklistItem = useCallback((taskId: string, itemId: string) =>
+    editChecklist(taskId, items => items.map(item => item.id === itemId ? { ...item, done: !item.done } : item)),
+  [editChecklist]);
 
-  const addChecklistItem = useCallback(
-    async (taskId: string, text: string) => {
-      const clean = text.trim();
-      if (!clean) return;
-      const target = data.tasks.find((t) => t.id === taskId);
-      if (!target) return;
-      const updated = [...target.checklist, { id: genId(), text: clean, done: false }];
-
-      if (mode === 'supabase' && supabase) {
-        await supabase.from('tasks').update({ checklist: updated }).eq('id', taskId);
-        await fetchSupabaseData();
-        return;
-      }
-      setData((prev) => ({
-        ...prev,
-        tasks: prev.tasks.map((t) => (t.id === taskId ? { ...t, checklist: updated } : t)),
-      }));
-    },
-    [data.tasks, mode, fetchSupabaseData]
-  );
+  const addChecklistItem = useCallback(async (taskId: string, text: string) => {
+    const item = { id: genId(), text: text.trim(), done: false };
+    if (item.text) await editChecklist(taskId, items => [...items, item]);
+  }, [editChecklist]);
 
   const deleteTask = useCallback(
     async (taskId: string) => {
-      if (mode === 'supabase' && supabase) {
-        await supabase.from('tasks').delete().eq('id', taskId);
-        await fetchSupabaseData();
-        return;
-      }
-      setData((prev) => ({
+      await mutate((prev) => ({
         ...prev,
         tasks: prev.tasks.filter((t) => t.id !== taskId),
         reminders: prev.reminders.filter((r) => r.task_id !== taskId),
-      }));
+      }), async client => {
+        await client.from('tasks').delete().eq('id', taskId).throwOnError();
+      });
     },
-    [mode, fetchSupabaseData]
+    [mutate]
   );
 
   // Wallet & Transaction CRUD
@@ -770,19 +761,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         credit_card: 'credit-card',
       };
 
-      if (mode === 'supabase' && supabase && session?.user) {
-        await supabase.from('wallets').insert({
-          user_id: session.user.id,
-          name: input.name,
-          type: input.type,
-          balance: input.balance,
-          color: input.color,
-          icon: iconMap[input.type],
-        });
-        await fetchSupabaseData();
-        return;
-      }
-
       const w: Wallet = {
         id: genId(),
         name: input.name,
@@ -793,32 +771,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         include_in_net_worth: true,
         is_archived: false,
       };
-      setData((prev) => ({ ...prev, wallets: [...prev.wallets, w] }));
+      await mutate((prev) => ({ ...prev, wallets: [...prev.wallets, w] }), async client => {
+        await client.from('wallets').insert({ ...w, user_id: userId }).throwOnError();
+      });
     },
-    [mode, session, fetchSupabaseData]
+    [userId, mutate]
   );
 
   const addTransaction: StoreContextValue['addTransaction'] = useCallback(
     async (input) => {
       const adminFee = input.admin_fee ?? 0;
       const atIso = input.transacted_at ?? new Date().toISOString();
-
-      if (mode === 'supabase' && supabase && session?.user) {
-        await supabase.from('transactions').insert({
-          user_id: session.user.id,
-          wallet_id: input.wallet_id,
-          to_wallet_id: input.to_wallet_id ?? null,
-          category_id: input.category_id ?? null,
-          linked_task_id: input.linked_task_id ?? null,
-          type: input.type,
-          amount: input.amount,
-          admin_fee: adminFee,
-          note: input.note,
-          transacted_at: atIso,
-        });
-        await fetchSupabaseData();
-        return;
-      }
 
       const tx: Transaction = {
         id: genId(),
@@ -833,7 +796,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         transacted_at: atIso,
       };
 
-      setData((prev) => {
+      return mutate((prev) => {
         const wallets = prev.wallets.map((w) => {
           if (tx.type === 'income' && w.id === tx.wallet_id) {
             return { ...w, balance: w.balance + tx.amount };
@@ -860,9 +823,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           wallets,
           transactions: [tx, ...prev.transactions],
         };
+      }, async client => {
+        await client.from('transactions').insert({ ...tx, user_id: userId }).throwOnError();
       });
     },
-    [mode, session, fetchSupabaseData]
+    [userId, mutate]
   );
 
   const adjustWalletBalance = useCallback(
@@ -882,13 +847,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const target = data.transactions.find((t) => t.id === txId);
       if (!target) return;
 
-      if (mode === 'supabase' && supabase) {
-        await supabase.from('transactions').delete().eq('id', txId);
-        await fetchSupabaseData();
-        return;
-      }
-
-      setData((prev) => {
+      await mutate((prev) => {
         const wallets = prev.wallets.map((w) => {
           if (target.type === 'income' && w.id === target.wallet_id) {
             return { ...w, balance: w.balance - target.amount };
@@ -911,9 +870,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           wallets,
           transactions: prev.transactions.filter((t) => t.id !== txId),
         };
+      }, async client => {
+        await client.from('transactions').delete().eq('id', txId).throwOnError();
       });
     },
-    [data.transactions, mode, fetchSupabaseData]
+    [data.transactions, mutate]
   );
 
   // Sinergi 1-klik: Bayar tagihan dari Agenda / Pop-up Alarm
@@ -926,7 +887,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       );
 
       if (walletId && amount > 0) {
-        await addTransaction({
+        const paid = await addTransaction({
           type: 'expense',
           wallet_id: walletId,
           category_id: billCat?.id ?? null,
@@ -934,6 +895,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           amount,
           note: `Bayar: ${task.title}`,
         });
+        if (!paid) return;
       }
       if (task.status !== 'done') {
         await toggleTaskStatus(task.id);
@@ -948,35 +910,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Investment Manual CRUD
   const addInvestmentPocket: StoreContextValue['addInvestmentPocket'] = useCallback(
     async (input) => {
-      if (mode === 'supabase' && supabase && session?.user) {
-        const { data: pocket } = await supabase
-          .from('investment_pockets')
-          .insert({
-            user_id: session.user.id,
-            name: input.name,
-            platform: input.platform,
-            asset_class: input.asset_class,
-            principal_amount: 0,
-            current_value: 0,
-            maturity_date: input.maturity_date || null,
-            notes: input.notes || '',
-          })
-          .select('id')
-          .single();
-
-        if (pocket && input.initial_amount > 0) {
-          await supabase.from('investment_logs').insert({
-            user_id: session.user.id,
-            pocket_id: pocket.id,
-            wallet_id: input.source_wallet_id || null,
-            action: 'deposit',
-            amount: input.initial_amount,
-            note: 'Setoran awal',
-          });
-        }
-        await fetchSupabaseData();
-        return;
-      }
 
       const newPocket: InvestmentPocket = {
         id: genId(),
@@ -1004,7 +937,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             }
           : null;
 
-      setData((prev) => ({
+      await mutate((prev) => ({
         ...prev,
         wallets: input.source_wallet_id
           ? prev.wallets.map((w) =>
@@ -1015,28 +948,21 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           : prev.wallets,
         investmentPockets: [...prev.investmentPockets, newPocket],
         investmentLogs: log ? [log, ...prev.investmentLogs] : prev.investmentLogs,
-      }));
+      }), async client => {
+        await client.from('investment_pockets').insert({
+          ...newPocket, user_id: userId, principal_amount: 0, current_value: 0,
+        }).throwOnError();
+        if (log) {
+          await client.from('investment_logs').insert({ ...log, user_id: userId }).throwOnError();
+        }
+      });
     },
-    [mode, session, fetchSupabaseData]
+    [userId, mutate]
   );
 
   const recordInvestmentAction: StoreContextValue['recordInvestmentAction'] = useCallback(
     async (input) => {
       const fee = input.fee ?? 0;
-
-      if (mode === 'supabase' && supabase && session?.user) {
-        await supabase.from('investment_logs').insert({
-          user_id: session.user.id,
-          pocket_id: input.pocket_id,
-          wallet_id: input.wallet_id || null,
-          action: input.action,
-          amount: input.amount,
-          fee,
-          note: input.note || '',
-        });
-        await fetchSupabaseData();
-        return;
-      }
 
       const log: InvestmentLog = {
         id: genId(),
@@ -1049,7 +975,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         executed_at: new Date().toISOString(),
       };
 
-      setData((prev) => {
+      await mutate((prev) => {
         const pockets = prev.investmentPockets.map((p) => {
           if (p.id !== input.pocket_id) return p;
           if (input.action === 'deposit') {
@@ -1107,35 +1033,35 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           investmentPockets: pockets,
           investmentLogs: [log, ...prev.investmentLogs],
         };
+      }, async client => {
+        await client.from('investment_logs').insert({ ...log, user_id: userId }).throwOnError();
       });
     },
-    [mode, session, fetchSupabaseData]
+    [userId, mutate]
   );
 
   const deleteInvestmentPocket = useCallback(
     async (pocketId: string) => {
-      if (mode === 'supabase' && supabase) {
-        await supabase.from('investment_pockets').delete().eq('id', pocketId);
-        await fetchSupabaseData();
-        return;
-      }
-      setData((prev) => ({
+      await mutate((prev) => ({
         ...prev,
         investmentPockets: prev.investmentPockets.filter((p) => p.id !== pocketId),
         investmentLogs: prev.investmentLogs.filter((l) => l.pocket_id !== pocketId),
-      }));
+      }), async client => {
+        await client.from('investment_pockets').delete().eq('id', pocketId).throwOnError();
+      });
     },
-    [mode, fetchSupabaseData]
+    [mutate]
   );
 
   // ==========================================================================
   // WORKOUT & DAILY HABITS + PINNED ANDROID NOTIFICATION BAR (ALA MUCUANS)
   // ==========================================================================
   useEffect(() => {
-    initAndroidQuickBarListeners();
+    if (isNativeAndroid && !hasNativeNotifications) notify('Plugin notifikasi tidak tersedia. Perbarui APK.');
+    if (hasNativeNotifications) void prepareChannels().then(initAndroidQuickBarListeners).catch(() => notify('Gagal menyiapkan kanal notifikasi.'));
   }, []);
 
-  const buildPinnedBarSummary = useCallback(() => {
+  const { todayExpenseFormatted, workoutSummary, pendingAgendaCount } = useMemo(() => {
     const now = new Date();
     const todayExp = data.transactions
       .filter((tx) => tx.type === 'expense' && isSameDay(new Date(tx.transacted_at), now))
@@ -1158,31 +1084,41 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [data.transactions, data.workoutLogs, data.tasks, privacyMode]);
 
+  const [permissionRevision, refreshPermissions] = useState(0);
+  useEffect(() => {
+    const refresh = () => refreshPermissions(n => n + 1);
+    window.addEventListener('kalakas:permissions', refresh);
+    return () => window.removeEventListener('kalakas:permissions', refresh);
+  }, []);
   // Sinkronkan bar notifikasi tempel Android setiap ada perubahan pengeluaran/olahraga/agenda
   useEffect(() => {
-    const summary = buildPinnedBarSummary();
+    if (!isNativeAndroid || loading) return;
     syncPinnedDailyNotificationBar({
-      enabled: pinnedNotifEnabled,
-      ...summary,
+      enabled: pinnedNotifEnabled && !needsAuth,
+      todayExpenseFormatted, workoutSummary, pendingAgendaCount,
     });
-  }, [pinnedNotifEnabled, buildPinnedBarSummary]);
+  }, [pinnedNotifEnabled, todayExpenseFormatted, workoutSummary, pendingAgendaCount, permissionRevision, needsAuth, loading]);
 
-  // Sinkronkan jadwal pengingat harian masing-masing habit ke sistem alarm Android
   useEffect(() => {
-    data.dailyHabits.forEach((h) => {
-      scheduleDailyHabitNotification({
-        habitId: h.id,
-        title: h.title,
-        targetLabel: h.target_label,
-        reminderTime: h.reminder_time,
-        enabled: h.reminder_enabled,
-      });
+    if (!isNativeAndroid || loading) return;
+    if (needsAuth) { void syncDeviceAlarms([]).catch(() => notify('Gagal membersihkan alarm.')); return; }
+    if (mode === 'supabase' && loadedUserIdRef.current !== userId) return;
+    const tasks = new Map(data.tasks.filter(t => t.status === 'todo').map(t => [t.id, t]));
+    const reminders = data.reminders.flatMap(r => {
+      const task = tasks.get(r.task_id);
+      return task && ['pending','snoozed'].includes(r.status)
+        ? [{ key: r.id, title: 'Pengingat KalaKas', body: task.title, at: r.trigger_at }] : [];
     });
-  }, [data.dailyHabits]);
+    const habits = data.dailyHabits.filter(h => h.reminder_enabled).map(h => ({
+      key: h.id, title: h.title, body: h.target_label, time: h.reminder_time.slice(0, 5),
+    }));
+    void syncDeviceAlarms([...reminders, ...habits]).catch(() => notify('Gagal menjadwalkan alarm.'));
+  }, [data.reminders, data.tasks, data.dailyHabits, permissionRevision, loading, needsAuth, mode, userId, notify]);
 
+  const firedHabits = useRef(new Map<string, string>());
   // Cek jam pengingat habit di sisi klien (browser/desktop)
   useEffect(() => {
-    let lastFiredKey = '';
+    if (isNativeAndroid || loading || needsAuth) return;
     const checkHabitTime = () => {
       const now = new Date();
       const pad = (n: number) => String(n).padStart(2, '0');
@@ -1190,11 +1126,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const todayKey = toDateKey(now);
 
       for (const h of data.dailyHabits) {
-        if (!h.reminder_enabled || h.reminder_time !== hhmm) continue;
+        if (!h.reminder_enabled || h.reminder_time.slice(0, 5) !== hhmm) continue;
         if (h.completed_dates.includes(todayKey)) continue;
         const fireKey = `${h.id}:${todayKey}:${hhmm}`;
-        if (lastFiredKey === fireKey) continue;
-        lastFiredKey = fireKey;
+        if (firedHabits.current.get(h.id) === fireKey) continue;
+        firedHabits.current.set(h.id, fireKey);
         playAlarmSound();
         showBrowserPopupNotification(
           `Cika ingetin: ${h.title}`,
@@ -1204,7 +1140,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
     const t = window.setInterval(checkHabitTime, 20000);
     return () => window.clearInterval(t);
-  }, [data.dailyHabits]);
+  }, [data.dailyHabits, loading, needsAuth]);
 
   const togglePinnedNotif = useCallback(() => {
     setPinnedNotifEnabled((prev) => {
@@ -1214,45 +1150,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   }, []);
 
-  const previewPinnedNotif = useCallback(async () => {
-    const summary = buildPinnedBarSummary();
-    await syncPinnedDailyNotificationBar({
-      enabled: true,
-      ...summary,
-      forcePreviewBrowser: true,
-    });
-  }, [buildPinnedBarSummary]);
-
   const addWorkoutLog: StoreContextValue['addWorkoutLog'] = useCallback(
     async (input) => {
       const atIso = input.logged_at ?? new Date().toISOString();
       const todayKey = toDateKey(new Date(atIso));
 
-      if (mode === 'supabase' && supabase && session?.user) {
-        await supabase.from('workout_logs').insert({
-          user_id: session.user.id,
-          activity_type: input.activity_type,
-          title: input.title,
-          duration_min: input.duration_min,
-          distance_km: input.distance_km ?? null,
-          calories: input.calories ?? null,
-          notes: input.notes || '',
-          logged_at: atIso,
-        });
-
-        // Otomatis centang habit olahraga hari ini jika belum
-        const sportHabit = data.dailyHabits.find((h) =>
+      const sportHabit = data.dailyHabits.find((h) =>
           /olahraga|jalan|lari|gym|gerak/i.test(h.title)
         );
-        if (sportHabit && !sportHabit.completed_dates.includes(todayKey)) {
-          await supabase
-            .from('daily_habits')
-            .update({ completed_dates: [...sportHabit.completed_dates, todayKey] })
-            .eq('id', sportHabit.id);
-        }
-        await fetchSupabaseData();
-        return;
-      }
 
       const newLog: WorkoutLog = {
         id: genId(),
@@ -1265,52 +1170,47 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         logged_at: atIso,
       };
 
-      setData((prev) => ({
+      await mutate((prev) => ({
         ...prev,
         workoutLogs: [newLog, ...prev.workoutLogs],
         dailyHabits: prev.dailyHabits.map((h) => {
           if (
-            /olahraga|jalan|lari|gym|gerak/i.test(h.title) &&
+            (mode === 'local' ? /olahraga|jalan|lari|gym|gerak/i.test(h.title) : h.id === sportHabit?.id) &&
             !h.completed_dates.includes(todayKey)
           ) {
             return { ...h, completed_dates: [...h.completed_dates, todayKey] };
           }
           return h;
         }),
-      }));
+      }), async client => {
+        await client.from('workout_logs').insert({ ...newLog, user_id: userId }).throwOnError();
+
+        // Otomatis centang habit olahraga hari ini jika belum
+        if (sportHabit && !sportHabit.completed_dates.includes(todayKey)) {
+          await client
+            .from('daily_habits')
+            .update({ completed_dates: [...sportHabit.completed_dates, todayKey] })
+            .eq('id', sportHabit.id).throwOnError();
+        }
+      });
     },
-    [mode, session, data.dailyHabits, fetchSupabaseData]
+    [userId, mode, data.dailyHabits, mutate]
   );
 
   const deleteWorkoutLog = useCallback(
     async (workoutId: string) => {
-      if (mode === 'supabase' && supabase) {
-        await supabase.from('workout_logs').delete().eq('id', workoutId);
-        await fetchSupabaseData();
-        return;
-      }
-      setData((prev) => ({
+      await mutate((prev) => ({
         ...prev,
         workoutLogs: prev.workoutLogs.filter((w) => w.id !== workoutId),
-      }));
+      }), async client => {
+        await client.from('workout_logs').delete().eq('id', workoutId).throwOnError();
+      });
     },
-    [mode, fetchSupabaseData]
+    [mutate]
   );
 
   const addDailyHabit: StoreContextValue['addDailyHabit'] = useCallback(
     async (input) => {
-      if (mode === 'supabase' && supabase && session?.user) {
-        await supabase.from('daily_habits').insert({
-          user_id: session.user.id,
-          title: input.title,
-          target_label: input.target_label,
-          color: input.color,
-          reminder_enabled: input.reminder_enabled,
-          reminder_time: input.reminder_time,
-        });
-        await fetchSupabaseData();
-        return;
-      }
 
       const newHabit: DailyHabit = {
         id: genId(),
@@ -1321,72 +1221,59 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         reminder_time: input.reminder_time,
         completed_dates: [],
       };
-      setData((prev) => ({ ...prev, dailyHabits: [...prev.dailyHabits, newHabit] }));
+      await mutate((prev) => ({ ...prev, dailyHabits: [...prev.dailyHabits, newHabit] }), async client => {
+        await client.from('daily_habits').insert({ ...newHabit, user_id: userId }).throwOnError();
+      });
     },
-    [mode, session, fetchSupabaseData]
+    [userId, mutate]
   );
 
   const toggleHabitDate = useCallback(
     async (habitId: string, dateKey: string = toDateKey()) => {
-      const target = data.dailyHabits.find((h) => h.id === habitId);
-      if (!target) return;
-      const exists = target.completed_dates.includes(dateKey);
-      const updated = exists
-        ? target.completed_dates.filter((d) => d !== dateKey)
-        : [...target.completed_dates, dateKey];
-
-      if (mode === 'supabase' && supabase) {
-        await supabase
-          .from('daily_habits')
-          .update({ completed_dates: updated })
-          .eq('id', habitId);
-        await fetchSupabaseData();
-        return;
-      }
-
-      setData((prev) => ({
+      await mutate(prev => ({
         ...prev,
-        dailyHabits: prev.dailyHabits.map((h) =>
-          h.id === habitId ? { ...h, completed_dates: updated } : h
-        ),
-      }));
+        dailyHabits: prev.dailyHabits.map(h => h.id !== habitId ? h : {
+          ...h,
+          completed_dates: h.completed_dates.includes(dateKey)
+            ? h.completed_dates.filter(d => d !== dateKey) : [...h.completed_dates, dateKey],
+        }),
+      }), async (client, next) => {
+        const habit = next.dailyHabits.find(h => h.id === habitId);
+        if (!habit) throw new Error('Kebiasaan tidak ditemukan.');
+        await client.from('daily_habits').update({ completed_dates: habit.completed_dates })
+          .eq('id', habitId).throwOnError();
+      });
     },
-    [data.dailyHabits, mode, fetchSupabaseData]
+    [mutate]
   );
 
   const updateHabitReminder = useCallback(
     async (habitId: string, enabled: boolean, time: string) => {
-      if (mode === 'supabase' && supabase) {
-        await supabase
-          .from('daily_habits')
-          .update({ reminder_enabled: enabled, reminder_time: time })
-          .eq('id', habitId);
-        await fetchSupabaseData();
-        return;
-      }
-      setData((prev) => ({
+      await mutate((prev) => ({
         ...prev,
         dailyHabits: prev.dailyHabits.map((h) =>
           h.id === habitId ? { ...h, reminder_enabled: enabled, reminder_time: time } : h
         ),
-      }));
+      }), async client => {
+        await client
+          .from('daily_habits')
+          .update({ reminder_enabled: enabled, reminder_time: time })
+          .eq('id', habitId).throwOnError();
+      });
     },
-    [mode, fetchSupabaseData]
+    [mutate]
   );
 
   const deleteDailyHabit = useCallback(
     async (habitId: string) => {
-      if (mode === 'supabase' && supabase) {
-        await supabase.from('daily_habits').delete().eq('id', habitId);
-        await fetchSupabaseData();
-        return;
-      }
-      setData((prev) => ({
+      await mutate((prev) => ({
         ...prev,
         dailyHabits: prev.dailyHabits.filter((h) => h.id !== habitId),
-      }));
+      }), async client => {
+        await client.from('daily_habits').delete().eq('id', habitId).throwOnError();
+      });
     },
-    [mode, fetchSupabaseData]
+    [mutate]
   );
 
   // Export & Reset
@@ -1453,7 +1340,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       dailyHabits: data.dailyHabits,
       pinnedNotifEnabled,
       togglePinnedNotif,
-      previewPinnedNotif,
       activeAlarm,
       triggerTestAlarm,
       acknowledgeAlarm,
@@ -1495,7 +1381,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       togglePrivacyMode,
       pinnedNotifEnabled,
       togglePinnedNotif,
-      previewPinnedNotif,
       data,
       activeAlarm,
       triggerTestAlarm,
@@ -1530,7 +1415,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     ]
   );
 
-  return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
+  return <StoreContext.Provider value={value}>{children}
+    {toast && <div role="status" className="fixed bottom-20 left-1/2 z-[100] -translate-x-1/2 rounded-lg bg-ink px-4 py-2 text-sm font-bold text-white">{toast}</div>}
+  </StoreContext.Provider>;
 };
 
 export function useStore(): StoreContextValue {

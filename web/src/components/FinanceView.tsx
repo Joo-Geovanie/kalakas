@@ -125,7 +125,7 @@ export const FinanceView: React.FC = () => {
     const numAmount = Number(amount);
     if (!walletId || !numAmount || numAmount <= 0) return;
 
-    await addTransaction({
+    void addTransaction({
       type: txType,
       wallet_id: walletId,
       to_wallet_id: txType === 'transfer' ? toWalletId : null,
@@ -144,7 +144,7 @@ export const FinanceView: React.FC = () => {
   const handleSaveWallet = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!wName.trim()) return;
-    await addWallet({
+    void addWallet({
       name: wName.trim(),
       type: wType,
       balance: Number(wBalance) || 0,
@@ -158,7 +158,7 @@ export const FinanceView: React.FC = () => {
   const handleReconcile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reconcileWallet) return;
-    await adjustWalletBalance(reconcileWallet.id, Number(reconcileValue) || 0);
+    void adjustWalletBalance(reconcileWallet.id, Number(reconcileValue) || 0);
     setReconcileWallet(null);
   };
 
@@ -170,7 +170,7 @@ export const FinanceView: React.FC = () => {
         tone="yellow"
         pose="coins"
         title="Buku Kas & Multi-Dompet"
-        desc="Lacak setiap rupiah di Cash, BCA, GoPay, sampai e-wallet lain. Transfer antar-dompet tercatat rapi lengkap dengan biaya admin."
+        desc="Pantau saldo dan transfer antar-dompet."
         actions={
           <>
             <Btn
@@ -355,7 +355,7 @@ export const FinanceView: React.FC = () => {
                     : ''}
                 </h3>
                 <p className="text-xs font-bold text-abu">
-                  Ketuk tiket dompet di atas untuk menyaring per dompet
+                  Pilih dompet untuk menyaring transaksi.
                 </p>
               </div>
               {selectedWalletFilter !== 'all' && (
@@ -369,7 +369,7 @@ export const FinanceView: React.FC = () => {
               <EmptyState
                 pose="chill"
                 title="Buku kas masih bersih"
-                desc="Catat pemasukan atau pengeluaran pertamamu supaya saldo dompet bergerak otomatis."
+                desc="Tambahkan transaksi pertama."
               />
             ) : (
               <div className="kk-ledger divide-y divide-dashed divide-ink/20">
@@ -560,7 +560,7 @@ export const FinanceView: React.FC = () => {
                 type="text"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="Contoh: Makan siang / Top up GoPay / Gaji"
+                placeholder="Makan siang"
                 className={inputCls}
               />
             </Field>

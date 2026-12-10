@@ -27,7 +27,7 @@ export const AuthGate: React.FC = () => {
     if (res.error) {
       setError(res.error);
     } else if (isRegister) {
-      setInfo('Akun berhasil dibuat! Cek email jika verifikasi aktif, atau langsung masuk.');
+      setInfo('Akun dibuat. Periksa email untuk verifikasi.');
     }
   };
 
@@ -53,10 +53,10 @@ export const AuthGate: React.FC = () => {
             </div>
 
             <h1 className="mt-6 font-display text-4xl font-900 leading-[0.95] sm:text-5xl">
-              Kalender dinding & buku kas dalam satu saku.
+              Kalender dan buku kas
             </h1>
             <p className="mt-3 text-sm font-medium text-white/90">
-              Cika siap membangunkanmu sebelum lupa jadwal, mencatat uang lintas dompet, dan memantau kantong investasi.
+              Kelola agenda, dompet, dan investasi.
             </p>
 
             <div className="mt-4 flex flex-wrap gap-1.5">
@@ -78,7 +78,7 @@ export const AuthGate: React.FC = () => {
           <div className="mt-6 flex items-end justify-between gap-3">
             <div className="rounded-xl border-2 border-ink bg-ink/90 px-3.5 py-2.5 text-xs font-semibold text-white">
               <ShieldCheck className="mb-1 h-4 w-4 text-kuning" />
-              Data tiap akun terpisah rapat dengan proteksi Supabase RLS.
+              Data pribadi per akun.
             </div>
             <Mascot pose="hello" className="-mb-4 -mr-2 h-36 w-36 shrink-0 sm:h-44 sm:w-44" />
           </div>
@@ -123,7 +123,7 @@ export const AuthGate: React.FC = () => {
           <p className="mt-1 text-xs font-semibold text-abu">
             {isRegister
               ? 'Dompet Cash, BCA, dan GoPay langsung disiapkan otomatis.'
-              : 'Masuk untuk menyinkronkan jadwal dan saldo di semua perangkatmu.'}
+              : 'Sinkronkan jadwal dan saldo antarperangkat.'}
           </p>
 
           <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
@@ -181,13 +181,13 @@ export const AuthGate: React.FC = () => {
               icon={<KeyRound className="h-4 w-4 text-kuning" />}
               className="w-full py-3 text-sm"
             >
-              {busy ? 'Memproses...' : isRegister ? 'Daftar & mulai catat' : 'Masuk ke KalaKas'}
+              {busy ? 'Memproses...' : isRegister ? 'Buat akun' : 'Masuk ke KalaKas'}
             </Btn>
           </form>
 
           <div className="mt-5 border-t-2 border-dashed border-ink/20 pt-4 text-center">
             <Btn variant="paper" size="sm" onClick={useLocalMode} className="w-full">
-              Intip dulu tanpa login (Mode Demo Lokal)
+              Demo lokal
             </Btn>
           </div>
         </div>

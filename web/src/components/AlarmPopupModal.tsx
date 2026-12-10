@@ -114,7 +114,7 @@ export const AlarmPopupModal: React.FC = () => {
                 icon={<CreditCard className="h-4 w-4" />}
                 className="mt-3 w-full"
               >
-                Bayar sekarang & stempel LUNAS
+                Bayar tagihan
               </Btn>
             </div>
           )}
@@ -129,7 +129,7 @@ export const AlarmPopupModal: React.FC = () => {
             >
               Tandai selesai
             </Btn>
-            <Btn
+            {!reminder.id.startsWith('test-rem-') && <><Btn
               variant="yellow"
               onClick={() => snoozeAlarm(reminder.id, 10)}
               icon={<Clock className="h-4 w-4" />}
@@ -142,7 +142,7 @@ export const AlarmPopupModal: React.FC = () => {
               icon={<Clock className="h-4 w-4 text-biru" />}
             >
               Tunda 1 jam
-            </Btn>
+            </Btn></>}
           </div>
         </div>
       </div>

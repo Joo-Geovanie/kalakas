@@ -273,7 +273,7 @@ export const AdminView: React.FC = () => {
         tone="ink"
         pose="shield"
         title="Pos Admin Pengguna"
-        desc="Kelola akun teman-temanmu, atur izin admin, bekukan akun yang bermasalah, dan pantau aktivitas sistem."
+        desc="Kelola akun, izin admin, dan aktivitas."
         actions={
           <>
             <Btn
@@ -296,7 +296,7 @@ export const AdminView: React.FC = () => {
 
       {mode === 'local' && (
         <div className="kk-flat bg-kuning/45 px-4 py-3 text-xs font-extrabold text-ink">
-          Kamu sedang melihat Pratinjau Pos Admin (Mode Demo Lokal). Saat login ke Supabase Cloud, semua aksi di bawah ini langsung mengelola akun pengguna asli.
+          Mode demo menampilkan contoh akun.
         </div>
       )}
 

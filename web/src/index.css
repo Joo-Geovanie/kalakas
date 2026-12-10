@@ -307,3 +307,9 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+@media (max-width: 640px) {
+  .kk-wiggle, .kk-pop { animation: none; }
+  .kk-card, .kk-ticket, .kk-btn { box-shadow: 2px 2px 0 var(--color-ink); }
+  .kk-overlay { backdrop-filter: none; }
+}

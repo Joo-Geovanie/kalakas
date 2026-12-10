@@ -86,7 +86,7 @@ export const InvestmentView: React.FC = () => {
   const handleAddPocket = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !platform.trim()) return;
-    await addInvestmentPocket({
+    void addInvestmentPocket({
       name: name.trim(),
       platform: platform.trim(),
       asset_class: assetClass,
@@ -120,7 +120,7 @@ export const InvestmentView: React.FC = () => {
     const val = Number(actAmount);
     if (Number.isNaN(val) || val < 0) return;
 
-    await recordInvestmentAction({
+    void recordInvestmentAction({
       pocket_id: actionModal.pocket.id,
       action: actionModal.action,
       amount: val,
@@ -137,7 +137,7 @@ export const InvestmentView: React.FC = () => {
         tone="green"
         pose="plant"
         title="Kebun Investasi Manual"
-        desc="Catat di mana saja uangmu ditanam — Bibit, Deposito, Emas, Saham, sampai Kripto. Tinggal update nilai sesekali tanpa pusing grafik bursa."
+        desc="Catat setoran dan nilai aset."
         actions={
           <Btn
             variant="yellow"
@@ -238,7 +238,7 @@ export const InvestmentView: React.FC = () => {
           <EmptyState
             pose="plant"
             title="Kebun investasimu masih kosong"
-            desc="Catat di mana kamu menaruh tabungan atau aset (Bibit, Deposito, Emas, Saham) supaya tidak pernah lupa."
+            desc="Tambahkan kantong investasi pertama."
             action={
               <Btn variant="green" onClick={() => setShowAddModal(true)}>
                 Tanam kantong pertama
@@ -378,7 +378,7 @@ export const InvestmentView: React.FC = () => {
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Contoh: Reksa Dana Pasar Uang / Emas 5g / BBCA"
+                placeholder="Emas 5 gram"
                 className={inputCls}
               />
             </Field>
@@ -544,7 +544,7 @@ export const InvestmentView: React.FC = () => {
                 type="text"
                 value={actNote}
                 onChange={(e) => setActNote(e.target.value)}
-                placeholder="Contoh: DCA bulan ini / cek saldo akhir bulan"
+                placeholder="Setoran bulanan"
                 className={inputCls}
               />
             </Field>
