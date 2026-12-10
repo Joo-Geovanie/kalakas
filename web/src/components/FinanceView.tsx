@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowLeftRight,
@@ -31,6 +31,9 @@ export const FinanceView: React.FC = () => {
   const [showTxModal, setShowTxModal] = useState(false);
   const [showWalletModal, setShowWalletModal] = useState(false);
   const [reconcileWallet, setReconcileWallet] = useState<Wallet | null>(null);
+  const adjustment = useRef<{ balance: number; id: string } | null>(null);
+  const [savingBalance, setSavingBalance] = useState(false);
+  const [balanceError, setBalanceError] = useState('');
   const [reconcileValue, setReconcileValue] = useState('');
 
   // Form transaksi
@@ -157,9 +160,24 @@ export const FinanceView: React.FC = () => {
 
   const handleReconcile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!reconcileWallet) return;
-    void adjustWalletBalance(reconcileWallet.id, Number(reconcileValue) || 0);
-    setReconcileWallet(null);
+    if (!reconcileWallet || savingBalance) return;
+    const input = reconcileValue.trim();
+    const balance = Number(input.replaceAll('.', ''));
+    if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(input) || !Number.isSafeInteger(balance)) {
+      setBalanceError('Masukkan rupiah, misalnya 150.000.');
+      return;
+    }
+    setSavingBalance(true);
+    setBalanceError('');
+    try {
+      if (adjustment.current?.balance !== balance) {
+        adjustment.current = { balance, id: crypto.randomUUID() };
+      }
+      if (await adjustWalletBalance(reconcileWallet.id, balance, undefined, adjustment.current.id)) setReconcileWallet(null);
+      else setBalanceError('Saldo belum terkonfirmasi. Periksa saldo dan coba lagi.');
+    } finally {
+      setSavingBalance(false);
+    }
   };
 
   const totalLiquid = wallets.reduce((s, w) => s + w.balance, 0);
@@ -243,6 +261,8 @@ export const FinanceView: React.FC = () => {
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
+                      adjustment.current = null;
+                      setBalanceError('');
                       setReconcileWallet(w);
                       setReconcileValue(String(w.balance));
                     }}
@@ -652,24 +672,27 @@ export const FinanceView: React.FC = () => {
           title={`Samakan Saldo ${reconcileWallet.name}`}
           subtitle="Masukkan angka asli di m-banking atau dompet fisikmu"
           width="sm"
-          onClose={() => setReconcileWallet(null)}
+          onClose={() => { if (!savingBalance) setReconcileWallet(null); }}
         >
           <form onSubmit={handleReconcile} className="space-y-4">
             <Field label="Saldo sebenarnya saat ini (Rp)">
               <input
-                type="number"
+                type="text"
+                inputMode="numeric"
+                disabled={savingBalance}
                 required
                 value={reconcileValue}
                 onChange={(e) => setReconcileValue(e.target.value)}
                 className={`${inputCls} tabular-nums text-base`}
               />
             </Field>
+            {balanceError && <p role="alert" className="text-sm font-bold text-merah">{balanceError}</p>}
             <div className="flex justify-end gap-2">
-              <Btn variant="paper" onClick={() => setReconcileWallet(null)}>
+              <Btn variant="paper" disabled={savingBalance} onClick={() => setReconcileWallet(null)}>
                 Batal
               </Btn>
-              <Btn type="submit" variant="green">
-                Perbarui saldo
+              <Btn type="submit" variant="green" disabled={savingBalance}>
+                {savingBalance ? 'Menyimpan…' : 'Perbarui saldo'}
               </Btn>
             </div>
           </form>

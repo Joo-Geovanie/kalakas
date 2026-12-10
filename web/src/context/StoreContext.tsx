@@ -101,8 +101,9 @@ interface StoreContextValue {
 
   // Wallet & Transaction actions
   addWallet: (input: { name: string; type: WalletType; balance: number; color: string }) => Promise<void>;
-  adjustWalletBalance: (walletId: string, newBalance: number, note?: string) => Promise<void>;
+  adjustWalletBalance: (walletId: string, newBalance: number, note?: string, adjustmentId?: string) => Promise<boolean>;
   addTransaction: (input: {
+    adjustmentId?: string;
     type: TransactionType;
     wallet_id: string;
     to_wallet_id?: string | null;
@@ -784,7 +785,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const atIso = input.transacted_at ?? new Date().toISOString();
 
       const tx: Transaction = {
-        id: genId(),
+        id: input.adjustmentId ?? genId(),
         wallet_id: input.wallet_id,
         to_wallet_id: input.to_wallet_id ?? null,
         category_id: input.category_id ?? null,
@@ -821,18 +822,39 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return {
           ...prev,
           wallets,
-          transactions: [tx, ...prev.transactions],
+          transactions: [tx, ...prev.transactions.filter(existing => existing.id !== tx.id)],
         };
       }, async client => {
-        await client.from('transactions').insert({ ...tx, user_id: userId }).throwOnError();
+        if (tx.type !== 'adjustment') {
+          await client.from('transactions').insert({ ...tx, user_id: userId }).throwOnError();
+          return;
+        }
+
+        const readWallet = () => client.from('wallets').select('balance, updated_at')
+          .eq('id', tx.wallet_id).eq('user_id', userId).single().throwOnError();
+        const { data: before } = await readWallet();
+        await client.from('transactions').upsert({ ...tx, user_id: userId },
+          { onConflict: 'id', ignoreDuplicates: true }).throwOnError();
+        const { data: recorded } = await readWallet();
+        if (Number(recorded.balance) === tx.amount) return;
+
+        // Some installations record the adjustment without applying it to the wallet.
+        // Only repair the exact snapshot read before the ledger entry.
+        const { data: saved } = await client.from('wallets')
+          .update({ balance: tx.amount, updated_at: new Date().toISOString() })
+          .eq('id', tx.wallet_id).eq('user_id', userId)
+          .eq('updated_at', before.updated_at).eq('balance', before.balance)
+          .select('balance').single().throwOnError();
+        if (Number(saved.balance) !== tx.amount) throw new Error('Saldo belum terkonfirmasi.');
       });
     },
     [userId, mutate]
   );
 
   const adjustWalletBalance = useCallback(
-    async (walletId: string, newBalance: number, note?: string) => {
-      await addTransaction({
+    async (walletId: string, newBalance: number, note?: string, adjustmentId?: string) => {
+      return addTransaction({
+        adjustmentId,
         type: 'adjustment',
         wallet_id: walletId,
         amount: newBalance,

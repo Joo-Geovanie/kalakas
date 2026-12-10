@@ -9,6 +9,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: kalakas-apk-release
+  cancel-in-progress: false
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -138,29 +142,51 @@ jobs:
       - name: Build Android APK (Gradle)
         working-directory: web/android
         run: |
+          sed -i -E "s/versionCode [0-9]+/versionCode $GITHUB_RUN_NUMBER/" app/build.gradle
+          grep -q "versionCode $GITHUB_RUN_NUMBER$" app/build.gradle
           chmod +x gradlew
           set -o pipefail
-          if ! ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee gradle-build.log; then
+          if ! ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee gradle-build.log; then
             echo "### Detail Error Gradle" >> "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
             tail -n 120 gradle-build.log >> "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/KalaKas.apk
+
+      - name: Tandatangani dan verifikasi APK rilis
+        working-directory: web/android
+        env:
+          RELEASE_P12: ${{ secrets.KALAKAS_RELEASE_P12 }}
+          RELEASE_PASSWORD: ${{ secrets.KALAKAS_RELEASE_PASSWORD }}
+        run: |
+          set -eu -o pipefail
+          umask 077
+          keystore="$RUNNER_TEMP/kalakas-release.p12"
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "${RELEASE_P12:?Kunci signing belum tersedia}" | base64 --decode > "$keystore"
+          build_tools="$ANDROID_HOME/build-tools/34.0.0"
+          dir=app/build/outputs/apk/release
+          "$build_tools/zipalign" -f 4 "$dir/app-release-unsigned.apk" "$dir/aligned.apk"
+          "$build_tools/apksigner" sign --ks "$keystore" --ks-type PKCS12 --ks-pass env:RELEASE_PASSWORD \
+            --out "$dir/KalaKas.apk" "$dir/aligned.apk"
+          "$build_tools/apksigner" verify --verbose --print-certs "$dir/KalaKas.apk" > "$RUNNER_TEMP/kalakas-cert.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: d918bbbf3e175123020834e264c4ffc2be2a441870e557d83ab1a885da96094e' "$RUNNER_TEMP/kalakas-cert.txt"
+          "$build_tools/aapt" dump badging "$dir/KalaKas.apk" > "$RUNNER_TEMP/kalakas-package.txt"
+          grep -F "package: name='id.kalakas.app' versionCode='$GITHUB_RUN_NUMBER'" "$RUNNER_TEMP/kalakas-package.txt"
 
       - name: Upload KalaKas APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: KalaKas-Android-APK
-          path: web/android/app/build/outputs/apk/debug/KalaKas.apk
+          path: web/android/app/build/outputs/apk/release/KalaKas.apk
           retention-days: 30
 
       - name: Publish Direct Download Release (KalaKas.apk)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          APK_PATH="web/android/app/build/outputs/apk/debug/KalaKas.apk"
+          APK_PATH="web/android/app/build/outputs/apk/release/KalaKas.apk"
           if gh release view latest-apk >/dev/null 2>&1; then
             gh release upload latest-apk "$APK_PATH" --clobber
           else
