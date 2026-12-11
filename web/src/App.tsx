@@ -1,3 +1,5 @@
+import { App as NativeApp } from '@capacitor/app';
+import { isNativeAndroid } from './lib/notifications';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Ban,
@@ -72,6 +74,18 @@ export const App: React.FC = () => {
       BASE_NAV_ITEMS[5],
     ];
   }, [profile?.role]);
+
+  useEffect(() => {
+    if (!isNativeAndroid) return;
+    let active = true;
+    const navigate = (url?: string) => {
+      const tab = /^kalakas:\/\/quick\/(today|finance|workout|calendar)$/.exec(url ?? '')?.[1];
+      if (active && tab) setActiveTab(tab as NavTab);
+    };
+    const listener = NativeApp.addListener('appUrlOpen', event => navigate(event.url));
+    void NativeApp.getLaunchUrl().then(event => navigate(event?.url));
+    return () => { active = false; void listener.then(handle => handle.remove()); };
+  }, []);
 
   const pendingCount = useMemo(
     () => tasks.filter((t) => t.status === 'todo').length,

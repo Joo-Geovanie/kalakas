@@ -5,7 +5,7 @@ import { API_URL, VAPID_PUBLIC_KEY } from './supabase';
 export const isNativeAndroid = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
 
 export const hasNativeNotifications = isNativeAndroid && Capacitor.isPluginAvailable('LocalNotifications');
-const settings = registerPlugin<{ open(): Promise<void>; prepareBarChannel(): Promise<{ id: string }> }>('NotificationSettings');
+const settings = registerPlugin<{ open(): Promise<void>; prepareBarChannel(): Promise<{ id: string }>; showDailyBar(options: { channelId: string; spending: string; workout: string; agenda: number }): Promise<void> }>('NotificationSettings');
 export const openNotificationSettings = () => settings.open();
 export const openExactAlarmSettings = () => LocalNotifications.changeExactNotificationSetting();
 export async function androidStatus() {
@@ -32,10 +32,18 @@ export function prepareChannels() {
 }
 
 let audio: AudioContext | undefined;
+let chime: Promise<AudioBuffer> | undefined;
+function loadChime(ctx: AudioContext) {
+  return chime ??= fetch('/sounds/kalakas_alarm.wav').then(async response => {
+    if (!response.ok) throw new Error('Suara pengingat belum tersedia.');
+    return ctx.decodeAudioData(await response.arrayBuffer());
+  }).catch(error => { chime = undefined; throw error; });
+}
 function unlockAudio() {
   const Context = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Context) return;
   audio ??= new Context();
+  void loadChime(audio).catch(() => {});
   void audio.resume().catch(() => {});
 }
 window.addEventListener('click', unlockAudio, { once: true });
@@ -48,27 +56,15 @@ let quickBarInit: Promise<void> | undefined;
  * Nada alarm halus via Web Audio API saat pop-up Anti-Lupa berbunyi di browser/desktop
  */
 export function playAlarmSound(): void {
-  try {
-    const ctx = audio;
-    if (!ctx || ctx.state !== "running") return;
-    const notes = [587.33, 783.99, 1046.5];
-    notes.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      const start = ctx.currentTime + idx * 0.14;
-      gain.gain.setValueAtTime(0.001, start);
-      gain.gain.exponentialRampToValueAtTime(0.18, start + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.35);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(start);
-      osc.stop(start + 0.36);
-    });
-  } catch {
-    // Abaikan jika browser memblokir autoplay sebelum interaksi user
-  }
+  const ctx = audio;
+  if (!ctx || ctx.state !== 'running') return;
+  void loadChime(ctx).then(buffer => {
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.onended = () => source.disconnect();
+    source.start();
+  }).catch(() => {});
 }
 
 export async function requestNotificationPermission(): Promise<'granted' | 'denied' | 'unsupported'> {
@@ -164,6 +160,15 @@ export function syncPinnedDailyNotificationBar(opts: {
     }
     const channelId = await getBarChannel();
 
+    try {
+      await settings.showDailyBar({ channelId, spending: opts.todayExpenseFormatted,
+        workout: opts.workoutSummary, agenda: opts.pendingAgendaCount });
+      return;
+    } catch (error) {
+      if ((error as { code?: string }).code !== ExceptionCode.Unimplemented) throw error;
+    }
+    const delivered = await LocalNotifications.getDeliveredNotifications();
+    if (delivered.notifications.some(n => n.id === PINNED_BAR_NOTIF_ID && n.title === title && n.body === body)) return;
     await initAndroidQuickBarListeners();
     await LocalNotifications.schedule({
       notifications: [

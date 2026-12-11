@@ -166,6 +166,16 @@ interface StoreContextValue {
 
 const StoreContext = createContext<StoreContextValue | null>(null);
 
+// Older versions enabled both sample schedules without asking. Keep custom schedules.
+function deviceHabit(habit: DailyHabit, owner: string): DailyHabit {
+  const sample = (habit.title === 'Olahraga Ringan / Gerak Badan' && habit.target_label === '25 menit' && habit.reminder_time === '17:00')
+    || (habit.title === 'Jalan Kaki / Jogging' && habit.target_label === '2 km' && habit.reminder_time === '06:30');
+  if (sample && habit.reminder_enabled && !localStorage.getItem(`kalakas_habit_alarm:${owner}:${habit.id}`)) {
+    return { ...habit, reminder_enabled: false };
+  }
+  return habit;
+}
+
 function loadLocalData(): LocalStoreData {
   const seed = createDemoSeed();
   try {
@@ -177,7 +187,7 @@ function loadLocalData(): LocalStoreData {
         ...parsed,
         reminders: (parsed.reminders ?? []).filter(r => !['r-1', 'r-2'].includes(r.id)),
         workoutLogs: Array.isArray(parsed.workoutLogs) ? parsed.workoutLogs : seed.workoutLogs,
-        dailyHabits: Array.isArray(parsed.dailyHabits) ? parsed.dailyHabits : seed.dailyHabits,
+        dailyHabits: Array.isArray(parsed.dailyHabits) ? parsed.dailyHabits.map(h => deviceHabit(h, 'local')) : seed.dailyHabits,
       };
     }
   } catch {
@@ -308,7 +318,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             title: 'Olahraga Ringan / Gerak Badan',
             target_label: '25 menit',
             color: '#1E9E5A',
-            reminder_enabled: true,
+            reminder_enabled: false,
             reminder_time: '17:00',
           },
           {
@@ -316,7 +326,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             title: 'Jalan Kaki / Jogging',
             target_label: '2 km',
             color: '#2346D8',
-            reminder_enabled: true,
+            reminder_enabled: false,
             reminder_time: '06:30',
           },
           {
@@ -366,10 +376,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           distance_km: wk.distance_km !== null && wk.distance_km !== undefined ? Number(wk.distance_km) : null,
           calories: wk.calories !== null && wk.calories !== undefined ? Number(wk.calories) : null,
         })),
-        dailyHabits: habitsRows.map((h) => ({
+        dailyHabits: habitsRows.map((h) => deviceHabit({
           ...h,
           completed_dates: Array.isArray(h.completed_dates) ? h.completed_dates : [],
-        })),
+        }, userId)),
       };
       sync.base = fresh;
       setData(fresh);
@@ -549,7 +559,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
 
       setActiveAlarm({ reminder: alarmReminder, task: targetTask });
-      playAlarmSound();
+      if (!isNativeAndroid) playAlarmSound();
       showBrowserPopupNotification('Pengingat Anti-Lupa KalaKas', targetTask.title);
     },
     [notify]
@@ -1248,11 +1258,14 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         reminder_time: input.reminder_time,
         completed_dates: [],
       };
+      const key = `kalakas_habit_alarm:${mode === 'local' ? 'local' : userId}:${newHabit.id}`;
+      if (mode === 'local' && input.reminder_enabled) localStorage.setItem(key, '1');
       await mutate((prev) => ({ ...prev, dailyHabits: [...prev.dailyHabits, newHabit] }), async client => {
         await client.from('daily_habits').insert({ ...newHabit, user_id: userId }).throwOnError();
+        if (input.reminder_enabled) localStorage.setItem(key, '1');
       });
     },
-    [userId, mutate]
+    [mode, userId, mutate]
   );
 
   const toggleHabitDate = useCallback(
@@ -1276,6 +1289,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const updateHabitReminder = useCallback(
     async (habitId: string, enabled: boolean, time: string) => {
+      const key = `kalakas_habit_alarm:${mode === 'local' ? 'local' : userId}:${habitId}`;
+      if (mode === 'local') localStorage.setItem(key, '1');
       await mutate((prev) => ({
         ...prev,
         dailyHabits: prev.dailyHabits.map((h) =>
@@ -1286,9 +1301,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           .from('daily_habits')
           .update({ reminder_enabled: enabled, reminder_time: time })
           .eq('id', habitId).throwOnError();
+        localStorage.setItem(key, '1');
       });
     },
-    [mutate]
+    [mode, userId, mutate]
   );
 
   const deleteDailyHabit = useCallback(

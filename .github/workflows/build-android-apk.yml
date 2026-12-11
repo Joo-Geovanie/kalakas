@@ -3,6 +3,15 @@ name: Build Android APK (Gratis via GitHub Actions)
 on:
   workflow_dispatch:
   push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-android-apk.yml'
+      - 'web/android-native/**'
+      - 'web/capacitor.config.ts'
+      - 'web/public/sounds/**'
+      - 'web/public/mascot/cika-head.png'
+      - 'web/package.json'
+      - 'package-lock.json'
     tags:
       - 'v*'
 
@@ -123,6 +132,7 @@ jobs:
           white_stat = Image.new("RGBA", (72, 72), (255, 255, 255, 0))
           white_stat.putalpha(alpha)
           white_stat.save(drawable / "ic_stat_cika.png")
+          src.resize((144, 144), Image.LANCZOS).save(drawable / "cika_daily.png")
           print("Ikon maskot Cika berhasil dipasang ke Android res!")
           PY
 

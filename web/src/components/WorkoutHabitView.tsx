@@ -75,7 +75,7 @@ export const WorkoutHabitView: React.FC = () => {
   const [hbTitle, setHbTitle] = useState('');
   const [hbTarget, setHbTarget] = useState('20 menit');
   const [hbColor, setHbColor] = useState(HABIT_COLORS[0]);
-  const [hbRemind, setHbRemind] = useState(true);
+  const [hbRemind, setHbRemind] = useState(false);
   const [hbTime, setHbTime] = useState('17:00');
 
   const today = useMemo(() => new Date(), []);
@@ -162,6 +162,7 @@ export const WorkoutHabitView: React.FC = () => {
       reminder_enabled: hbRemind,
       reminder_time: hbTime,
     });
+    setHbRemind(false);
     setHbTitle('');
     setShowHabitModal(false);
   };

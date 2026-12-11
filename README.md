@@ -64,9 +64,9 @@ File `railway.toml` sudah disiapkan agar **1 service Railway Pro** menjalankan F
 Ada 2 cara gratis untuk menghasilkan file `.apk`:
 
 **Cara A — Otomatis & Gratis di Cloud (GitHub Actions, tanpa install Android Studio!):**
-1. Push proyek ini ke GitHub dan masukkan Secrets (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_API_URL`, `VITE_VAPID_PUBLIC_KEY`).
-2. Buka tab **Actions → Build Android APK → Run workflow**.
-3. Unduh `kalakas-android-apk` dari hasil workflow dan langsung install di HP Android!
+1. Perubahan web terbit lewat Railway saat push ke `main`. Buka ulang aplikasi untuk memuatnya.
+2. Perubahan native Android, suara, ikon, atau dependensi memicu build APK otomatis. Workflow juga dapat dijalankan manual.
+3. Unduh [KalaKas.apk](https://github.com/Joo-Geovanie/kalakas/releases/download/latest-apk/KalaKas.apk) dan pilih **Perbarui** untuk memperbarui instalasi dengan sertifikat rilis yang sama.
 
 **Cara B — Build Lokal di PC (butuh Java JDK 17+ & Android Studio):**
 ```bash
