@@ -197,10 +197,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           APK_PATH="web/android/app/build/outputs/apk/release/KalaKas.apk"
+          asset="$APK_PATH#Build $GITHUB_RUN_NUMBER"
           if gh release view latest-apk >/dev/null 2>&1; then
-            gh release upload latest-apk "$APK_PATH" --clobber
+            gh release upload latest-apk "$asset" --clobber
           else
-            gh release create latest-apk "$APK_PATH" \
+            gh release create latest-apk "$asset" \
               --title "KalaKas Android APK (Auto-Update)" \
               --notes "Klik file KalaKas.apk di bawah untuk unduh langsung ke HP Android tanpa perlu ekstrak ZIP." \
               --latest
