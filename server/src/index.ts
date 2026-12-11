@@ -49,7 +49,7 @@ app.get('/api/health', (c) => {
 });
 
 // The label and the APK are published together after signing and versionCode checks.
-let apkLookup: Promise<number | null> | undefined;
+let apkLookup: Promise<{ build: number; sha256: string } | null> | undefined;
 let apkExpiresAt = 0;
 app.get('/api/android/latest', async (c) => {
   if (!apkLookup || Date.now() >= apkExpiresAt) {
@@ -61,21 +61,23 @@ app.get('/api/android/latest', async (c) => {
       });
       if (!response.ok) throw new Error('Release unavailable');
       const release = await response.json() as {
-        draft: boolean; prerelease: boolean; assets: { name: string; state: string; label: string | null }[];
+        draft: boolean; prerelease: boolean; assets: { name: string; state: string; label: string | null; digest?: string }[];
       };
       const asset = release.assets.find(a => a.name === 'KalaKas.apk' && a.state === 'uploaded');
       const build = Number(/^Build ([1-9]\d*)$/.exec(asset?.label ?? '')?.[1]);
       if (release.draft || release.prerelease || !Number.isSafeInteger(build)) throw new Error('Build unavailable');
-      return build;
+      const sha256 = /^sha256:([a-f0-9]{64})$/.exec(asset?.digest ?? '')?.[1];
+      if (!sha256) throw new Error('Checksum unavailable');
+      return { build, sha256 };
     })().catch(() => {
       apkExpiresAt = Date.now() + 60_000;
       return null;
     });
   }
-  const build = await apkLookup;
-  if (build === null) return c.json({ error: 'Versi APK belum tersedia.' }, 503);
+  const latest = await apkLookup;
+  if (latest === null) return c.json({ error: 'Versi APK belum tersedia.' }, 503);
   c.header('Cache-Control', 'public, max-age=60');
-  return c.json({ build });
+  return c.json(latest);
 });
 
 // Daftarkan Web Push Subscription (Desktop Browser / PWA)

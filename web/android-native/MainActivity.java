@@ -7,6 +7,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle state) {
         registerPlugin(NotificationSettings.class);
+        registerPlugin(ApkUpdater.class);
         super.onCreate(state);
     }
 }

@@ -142,6 +142,7 @@ jobs:
           main=android/app/src/main
           java_dir="$main/java/id/kalakas/app"
           cp android-native/*.java "$java_dir/"
+          sed -i '/<application/i\    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />' "$main/AndroidManifest.xml"
           sed -i '/<application/i\    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />' "$main/AndroidManifest.xml"
           sed -i '/<application/i\    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />' "$main/AndroidManifest.xml"
           mkdir -p "$main/res/raw"
